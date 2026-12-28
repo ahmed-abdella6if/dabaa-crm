@@ -150,3 +150,4 @@ dialog.view{width:min(900px,calc(100vw - 20px));padding:10px;background:var(--br
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 .list bdi{text-align:right}
 .ask{border-top:1px solid var(--line,#eadfd2);padding-top:14px}.ask [aria-pressed=true]{background:var(--brown-9);color:#fff}
+.total{display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--sand);border-radius:14px;padding:12px 16px}.total b{font-size:24px}

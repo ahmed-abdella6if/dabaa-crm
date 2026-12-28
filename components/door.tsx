@@ -3,7 +3,7 @@ import { useActionState, useState } from 'react';
 import { CircleStop, MessageCircle, TrendingUp } from 'lucide-react';
 import { choosePassword, loginAdmin, loginStaff, track } from '@/app/actions';
 import { dayLabel, days, money, parseAmount, requestText, timeLabel, waPhone } from '@/lib/text';
-import type { ClientAd } from '@/lib/auth';
+import type { ClientAd, PastAd } from '@/lib/client';
 
 export function Door({ children }: { children: React.ReactNode }) {
   return (
@@ -86,27 +86,37 @@ function Ask({ a, phone, whatsapp }: { a: ClientAd; phone: string; whatsapp: str
 }
 
 function ClientCard({ a, phone, whatsapp }: { a: ClientAd; phone?: string; whatsapp?: string | null }) {
-  const on = a.status === 'active';
   return (
     <article className="card stack">
       <div className="row between wrap">
-        <span className={`pill ${on ? 'active' : ''}`}>{on ? 'إعلانك شغال' : 'الإعلان خلص'}</span>
-        {on && a.remaining != null && <span className="muted small">باقي {days(a.remaining)} من {a.days}</span>}
+        <span className="pill active">إعلانك شغال</span>
+        {a.remaining != null && <span className="muted small">باقي {days(a.remaining)} من {a.days}</span>}
       </div>
       <div className="stack-s"><h2>{a.name}</h2>{a.caption && <p className="muted small">{a.caption.slice(0, 160)}</p>}</div>
-      {a.swapped_on && <p className="muted small">ده الإعلان الجديد، بدأ يوم {dayLabel(a.swapped_on)}.{a.updated_at && ' الصرف محسوب مع الإعلان اللي قبله.'}</p>}
+      <div className="total"><span>توتال صرف الإعلان</span>{a.spend == null ? <span className="small">هيظهر مع أول تحديث</span> : <b>{money(a.spend)} ج</b>}</div>
+      {a.swapped_on && <p className="muted small">ده الإعلان الجديد، بدأ يوم {dayLabel(a.swapped_on)}.{a.spend != null && ' الصرف محسوب مع الإعلان اللي قبله.'}</p>}
       {a.updated_at ? <>
         <p><span className="results">{money(a.results ?? 0)}</span> <b>{RESULT[a.result_type ?? 'other']}</b></p>
-        <dl className="figs" style={{ gridTemplateColumns: 'repeat(3,1fr)' }}>
+        <dl className="figs" style={{ gridTemplateColumns: 'repeat(2,1fr)' }}>
           <div><dt>شخص شافوه</dt><dd>{money(a.reach)}</dd></div><div><dt>مرة ظهر</dt><dd>{money(a.impressions)}</dd></div>
-          <div><dt>صرف الإعلان</dt><dd>{money(a.spend)} ج</dd></div>
         </dl>
         {a.pct != null && <div className="stack-s"><div className="row between small"><span>اتصرف من ميزانية الإعلان</span><b>{a.pct}%</b></div>
           <div className="bar"><i style={{ width: `${a.pct}%` }} /></div></div>}
         <p className="muted small">آخر تحديث {timeLabel(a.updated_at)}</p>
       </> : <p className="muted">النتايج هتظهر هنا مع أول تحديث.</p>}
-      {on && phone && whatsapp && <Ask a={a} phone={phone} whatsapp={whatsapp} />}
+      {phone && whatsapp && <Ask a={a} phone={phone} whatsapp={whatsapp} />}
     </article>
+  );
+}
+
+const fullDay = (d: string) => d.split('-').map(Number).reverse().join('/');
+function History({ past, total, count }: { past: PastAd[]; total: number; count: number }) {
+  return (
+    <section className="card stack"><div><h2 style={{ margin: 0 }}>إعلاناتك اللي فاتت</h2><p className="muted small">عملت معانا {count === 1 ? 'إعلان واحد' : count === 2 ? 'إعلانين' : `${count} ${count <= 10 ? 'إعلانات' : 'إعلان'}`}، وصرفوا كلهم {money(total)} ج.</p></div>
+      <div className="list">{past.map((p, i) => <div key={i} className="stack-s">
+        <div className="row between"><b style={{ overflowWrap: 'anywhere' }}>{p.name}</b><b style={{ whiteSpace: 'nowrap' }}>{p.spend == null ? '—' : `${money(p.spend)} ج`}</b></div>
+        <p className="muted small">{p.kind === 'ad' ? 'بدأ' : p.kind === 'swap' ? 'اتبدّل' : 'آخر تحديث'} {fullDay(p.day)}{p.results != null && <> · {money(p.results)} {RESULT[p.result_type ?? 'other'] ?? RESULT.other}</>}{p.kind === 'swap' && ' · صرفه محسوب مع الإعلان اللي بعده'}</p>
+      </div>)}</div></section>
   );
 }
 
@@ -121,6 +131,7 @@ export function Track() {
         <button className="btn p" disabled={busy}>{busy ? 'ثواني…' : 'وريني إعلاني'}</button>
       </form>
       {s?.ads?.map((a, i) => <ClientCard key={i} a={a} phone={s.phone} whatsapp={s.whatsapp} />)}
+      {!!s?.past?.length && <History past={s.past} total={s.total ?? 0} count={(s.ads?.length ?? 0) + s.past.length} />}
     </div>
   );
 }

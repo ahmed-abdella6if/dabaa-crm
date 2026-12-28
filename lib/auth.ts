@@ -4,9 +4,9 @@ import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { asMember, asSystem, type Q } from './db.ts';
 import { checkPassword, newToken, sha256 } from './crypto.ts';
+import { clientBoard, type ClientAd, type PastAd } from './client.ts';
 import { usePasswordLink } from './invite.ts';
-import { POST_PREFIX } from './match.ts';
-import { latinDigits, normalizePhone, withoutPhone } from './text.ts';
+import { latinDigits, normalizePhone } from './text.ts';
 
 export type Member = {
   id: string; role: 'admin' | 'staff'; name: string; slug: string | null; private_kind: 'net' | 'balance'; sees_all: boolean;
@@ -115,46 +115,13 @@ export async function changePassword(memberId: string, old: string, hash: string
 }
 
 // ---------- صفحة العميل ----------
-export type ClientAd = {
-  name: string; number: number | null; caption: string | null; status: 'active' | 'waiting' | 'done'; remaining: number | null; days: number | null;
-  spend: number | null; pct: number | null; results: number | null; result_type: string | null;
-  reach: number | null; impressions: number | null; updated_at: string | null; swapped_on: string | null;
-};
-
-export async function clientAds(phoneRaw: string): Promise<{ error?: string; ads?: ClientAd[]; phone?: string; whatsapp?: string | null }> {
+export async function clientAds(phoneRaw: string): Promise<{ error?: string; ads?: ClientAd[]; past?: PastAd[]; total?: number; phone?: string; whatsapp?: string | null }> {
   const key = `client:${await ip()}`;
   if (await blocked(key, 30, 60)) return { error: 'محاولات كتير. جرب تاني بعد ساعة.' };
   const phone = normalizePhone(latinDigits(phoneRaw));
   if (!phone) return { error: 'اكتب رقم التليفون كامل، زي 01012345678.' };
-  // المحول والصافي والمكسب مبيطلعوش من هنا خالص
-  // البرايفت وإعلاناتنا مبيظهروش هنا
-  const at = `to_char(%s at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as updated_at`;
-  const ads = await asSystem(async (q) => [
-    ...await q<ClientAd>(`
-    select a.name, a.number, a.caption, a.status, a.remaining, a.days, a.spend,
-      case when a.spend is not null then least(100, round(a.spend / a.net * 100))::int end as pct,
-      top.results::float8 as results, top.result_type, s.reach::float8 as reach, s.impressions::float8 as impressions,
-      ${at.replace('%s', 's.updated_at')},
-      (select (max(at) at time zone 'Africa/Cairo')::date::text from app.ad_swaps where ad_id = a.id) as swapped_on
-    from app.ads_v a
-    left join lateral (select sum(reach) as reach, sum(impressions) as impressions, max(updated_at) as updated_at
-      from app.campaigns where ad_id = a.id and swap_id is null) s on true
-    left join lateral (select sum(results) as results, result_type from app.campaigns where ad_id = a.id and swap_id is null
-      group by result_type order by sum(spend) desc limit 1) top on true
-    where (a.client_phone = $1 or (a.client_phone is null
-        and exists (select 1 from app.campaigns c where c.ad_id = a.id and coalesce(c.phone_fix, c.phone) = $1)))
-      and (a.status = 'active' or coalesce(a.completed_at::date, a.stopped_on, a.start_date + a.days) > app.today() - 45)
-    order by a.status = 'active' desc, a.start_date desc limit 30`, [phone]),
-    // حملات عليها الرقم في اسمها ولسه متسجلتش كإعلان
-    ...await q<ClientAd>(`
-    select c.name, null as number, null as caption, case when c.running then 'active' else 'done' end as status, null as remaining, null as days,
-      c.spend::float8 as spend, null as pct, c.results::float8 as results, c.result_type, c.reach::float8 as reach,
-      c.impressions::float8 as impressions, ${at.replace('%s', 'c.updated_at')}, null as swapped_on
-    from app.campaigns c where c.link is null and coalesce(c.phone_fix, c.phone) = $1
-      and (c.running or c.updated_at > now() - interval '45 days')
-    order by c.running desc, c.spend desc limit 30`, [phone]),
-  ].map((a) => ({ ...a, name: withoutPhone(a.name.replace(POST_PREFIX, '')) || 'إعلانك' })));
-  if (!ads.length) { await miss(key); return { error: 'مفيش إعلانات على الرقم ده دلوقتي. اتأكد من الرقم أو كلّمنا.' }; }
+  const { ads, past, total } = await asSystem((q) => clientBoard(q, phone));
+  if (!ads.length && !past.length) { await miss(key); return { error: 'مفيش إعلانات على الرقم ده. اتأكد من الرقم أو كلّمنا.' }; }
   const [w] = await asSystem((q) => q<{ whatsapp: string | null }>('select whatsapp from app.settings'));
-  return { ads, phone, whatsapp: w?.whatsapp };
+  return { ads, past, total, phone, whatsapp: w?.whatsapp };
 }

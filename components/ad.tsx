@@ -119,7 +119,7 @@ function SwapForm({ ad, close }: { ad: Ad; close: () => void }) {
       {left != null && <p className={`alert ${left > 0 ? 'k' : 'e'}`} role="status">{left > 0 ? <>متبقي للإعلان الجديد: <b>{money(left)}</b> من {money(ad.net)}</> : left < 0 ? <>القديم صرف زيادة عن الصافي {money(-left)}. أي صرف جديد هيتخصم من المكسب.</> : 'الصافي خلص كله. أي صرف جديد هيتخصم من المكسب.'}</p>}
       <label className="field"><span>اسم الحملة الجديدة</span><input className="input" name="name" required maxLength={200} /><small>زي ما هو على Ads Manager، ومختلف عن القديم. واكتب فيه رقم العميل.</small></label>
       <label className="field"><span>كابشن الإعلان الجديد</span><textarea className="input" name="caption" rows={3} /></label>
-      <label className="field"><span>لينك البوست الجديد</span><input className="input ltr" name="post_url" inputMode="url" placeholder="https://" /></label>
+      <label className="field"><span>لينك البوست الجديد</span><input className="input ltr" name="post_url" inputMode="url" placeholder="https://" required /></label>
       <label className="field"><span>الجديد هيشتغل كام يوم؟</span><input className="input" name="days" inputMode="numeric" defaultValue={ad.remaining || ''} required /><small>{ad.remaining ? `الباقي من القديم ${days(ad.remaining)}. غيّره لو هتزودوا أيام.` : 'أيام القديم خلصت. اكتب أيام الجديد من النهارده.'}</small></label>
       <div className="grid2"><Pick label="اسكرين وقف القديم" file={stop} onPick={setStop} /><Pick label="اسكرين تفعيل الجديد" file={act} onPick={setAct} /></div>
       {st.err && <p className="alert e" role="alert">{st.err}</p>}
@@ -211,12 +211,12 @@ export function AdForm({ ad, accounts, today, pre }: { ad?: Ad; pre?: Prefill; a
       <div className="field"><span>العميل</span><div className="seg" role="radiogroup" aria-label="العميل">
         <label><input type="radio" name="client_type" value="new" defaultChecked={ad?.client_type === 'new'} required />عميل جديد</label>
         <label><input type="radio" name="client_type" value="old" defaultChecked={ad?.client_type === 'old'} />عميل قديم</label></div></div>
-      <label className="field"><span>لينك البوست (لو موجود)</span><input className="input ltr" name="post_url" inputMode="url" placeholder="https://" defaultValue={ad?.post_url ?? ''} /></label>
+      <label className="field"><span>لينك البوست</span><input className="input ltr" name="post_url" inputMode="url" placeholder="https://" defaultValue={ad?.post_url ?? ''} required /></label>
       <div className="grid2">
-        <label className="field"><span>محول كام</span><input className="input" name="transferred" inputMode="decimal" value={t} onChange={(e) => setT(e.target.value)} /><small>سيبه فاضي لو محولش</small></label>
+        <label className="field"><span>محول كام</span><input className="input" name="transferred" inputMode="decimal" value={t} onChange={(e) => setT(e.target.value)} required /><small>اللي العميل دفعه كله</small></label>
         <label className="field"><span>الصافي كام</span><input className="input" name="net" inputMode="decimal" value={n} onChange={(e) => setN(e.target.value)} required /><small>ميزانية الإعلان</small></label>
       </div>
-      {nv != null && <p className={`alert ${tv == null ? 'e' : tv >= nv ? 'k' : 'e'}`}>{tv == null ? 'العميل لسه محولش، والمكسب مش هيتحسب.' : <>المكسب: <b>{money(tv - nv)}</b></>}</p>}
+      {nv != null && tv != null && <p className={`alert ${tv >= nv ? 'k' : 'e'}`}>المكسب: <b>{money(tv - nv)}</b></p>}
       <div className="grid2">
         <label className="field"><span>عدد الأيام</span><input className="input" name="days" inputMode="numeric" defaultValue={ad?.days} required /></label>
         <label className="field"><span>بدأ يوم</span><input className="input" name="start_date" type="date" defaultValue={ad?.start_date ?? today} required /></label>

@@ -8,6 +8,7 @@ import { claimOld, swapAd, undoSwap } from '../lib/swap.ts';
 import { checkPassword, hashPassword } from '../lib/crypto.ts';
 import { invited, inviteAdmin, usePasswordLink } from '../lib/invite.ts';
 import { requestText } from '../lib/text.ts';
+import { clientBoard } from '../lib/client.ts';
 import { listAds, sheetAccounts } from '../lib/data.ts';
 
 let db: Backend, dab3: string, khaled: string, mona: string, mido: string, acc: string;
@@ -342,4 +343,19 @@ test('واتساب الشركة: الشريكين بس يغيّروه، والر
   for (const x of ['1,500 جنيه', 'عبايات', '770', '01012345678']) assert.ok(more.includes(x));
   const stop = requestText({ name: 'عبايات', number: null }, '01012345678');
   assert.ok(stop.includes('أوقف') && !stop.includes('التفعيلة'));
+});
+
+test('العميل يشوف الشغال وكل اللي فات من غير حد للمدة، والتوتال متحسبش مرتين', async () => {
+  const phone = '01055555501';
+  const old = await addAd(mona, 'قديم جدا', 700, 500, { phone, start: '2025-01-10' });
+  await sys((q) => q(`update app.ads set spend = 480, completed_at = '2025-01-20' where id = $1`, [old.id]));
+  const cur = await addAd(mona, 'أول نسخة', 1300, 1000, { phone });
+  assert.equal(await as(mona, (q) => swapAd(q, cur.id, { spend: 400, name: 'تاني نسخة', caption: null, url: 'https://x.test/2', days: 3 })), null);
+  await sys(autolink);
+  await addAd(mona, 'عميل تاني', 900, 700, { phone: '01055555502' });
+  const b = await sys((q) => clientBoard(q, phone));
+  assert.deepEqual(b.ads.map((a) => [a.name, a.spend]), [['تاني نسخة', 400]]);
+  assert.deepEqual(b.past.map((p) => [p.kind, p.name, p.spend]), [['swap', 'أول نسخة', 400], ['ad', 'قديم جدا', 480]]);
+  assert.equal(b.total, 880);
+  assert.ok(!/transferred|net|profit/.test(JSON.stringify(b)));
 });

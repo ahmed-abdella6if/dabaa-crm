@@ -50,18 +50,19 @@ export async function saveAd(f: FormData): Promise<State> {
   const id = str(f, 'id');
   const name = str(f, 'name').slice(0, 200), type = str(f, 'client_type'), start = str(f, 'start_date'), acc = str(f, 'ad_account_id');
   const phoneRaw = str(f, 'client_phone'), phone = phoneRaw ? normalizePhone(phoneRaw) : null;
-  const trRaw = str(f, 'transferred'), transferred = trRaw ? parseAmount(trRaw) : null;
+  const trRaw = str(f, 'transferred'), transferred = parseAmount(trRaw);
   const net = parseAmount(str(f, 'net')), days = parseAmount(str(f, 'days'));
   if (!name) return { error: 'اكتب اسم الحملة.' };
   if (phoneRaw && !phone) return { error: 'رقم التليفون مش مظبوط.' };
   if (type !== 'new' && type !== 'old') return { error: 'اختار عميل جديد ولا قديم.' };
-  if (trRaw && (transferred == null || transferred <= 0 || transferred > MAX)) return { error: 'المحول لازم يكون رقم. لو العميل محولش سيبه فاضي.' };
+  if (transferred == null || transferred <= 0 || transferred > MAX) return { error: 'اكتب العميل محول كام.' };
   if (net == null || net <= 0 || net > MAX) return { error: 'اكتب الصافي.' };
   if (days == null || !Number.isInteger(days) || days < 1 || days > 365) return { error: 'عدد الأيام لازم يكون من 1 لـ 365.' };
   if (!isDate(start)) return { error: 'اختار تاريخ البداية.' };
   if (!isId(acc)) return { error: 'اختار الحساب الإعلاني.' };
   const vals = [name, phone, str(f, 'caption').slice(0, 5000) || null, type, transferred, net, days, start, acc];
   const url = link(str(f, 'post_url'));
+  if (url === null) return { error: 'حط لينك البوست.' };
   if (url === undefined) return { error: 'لينك البوست مش مظبوط. انسخه من فيسبوك أو انستجرام.' };
 
   const rows = await asMember(me.id, (q) => id
@@ -87,6 +88,7 @@ export async function swapAd(id: string, f: FormData): Promise<State> {
   if (!isId(id)) return { error: 'الإعلان ده مش موجود.' };
   if (spend == null || spend < 0 || spend > MAX) return { error: 'اكتب الإعلان القديم صرف كام.' };
   if (!name) return { error: 'اكتب اسم الحملة الجديدة.' };
+  if (url === null) return { error: 'حط لينك البوست الجديد.' };
   if (url === undefined) return { error: 'لينك البوست مش مظبوط. انسخه من فيسبوك أو انستجرام.' };
   if (days == null || !Number.isInteger(days) || days < 1 || days > 365) return { error: 'اكتب الإعلان الجديد هيشتغل كام يوم.' };
   const error = await asMember(me.id, (q) => swap(q, id, { spend, name, caption: str(f, 'caption').slice(0, 5000) || null, url, days }));
