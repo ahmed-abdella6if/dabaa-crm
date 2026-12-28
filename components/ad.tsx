@@ -206,7 +206,7 @@ export function AdForm({ ad, accounts, today, pre }: { ad?: Ad; pre?: Prefill; a
     }}>
       {pre && <><input type="hidden" name="campaign" value={pre.campaign} /><p className="alert k">هيتربط بحملة: <bdi>{pre.title}</bdi></p></>}
       <label className="field"><span>اسم الحملة</span><input className="input" name="name" defaultValue={ad?.name ?? pre?.name} required maxLength={200} /><small>زي ما هو على Ads Manager</small></label>
-      <label className="field"><span>رقم تليفون العميل</span><input className="input ltr" name="client_phone" type="tel" inputMode="tel" placeholder="01" defaultValue={ad?.client_phone ?? pre?.phone ?? ''} /><small>عشان يتابع إعلانه بيه</small></label>
+      <label className="field"><span>رقم تليفون العميل</span><input className="input ltr" name="client_phone" type="tel" inputMode="tel" placeholder="01" defaultValue={ad?.client_phone ?? pre?.phone ?? ''} required /><small>عشان يتابع إعلانه بيه</small></label>
       <label className="field"><span>كابشن الإعلان</span><textarea className="input" name="caption" defaultValue={ad?.caption ?? pre?.caption ?? ''} rows={3} /><small>انسخه من البوست زي ما هو. الموقع بيعرف بيه الحملة في الشيت.</small></label>
       <div className="field"><span>العميل</span><div className="seg" role="radiogroup" aria-label="العميل">
         <label><input type="radio" name="client_type" value="new" defaultChecked={ad?.client_type === 'new'} required />عميل جديد</label>

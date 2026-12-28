@@ -49,11 +49,11 @@ export async function saveAd(f: FormData): Promise<State> {
   const me = await auth.requireMember();
   const id = str(f, 'id');
   const name = str(f, 'name').slice(0, 200), type = str(f, 'client_type'), start = str(f, 'start_date'), acc = str(f, 'ad_account_id');
-  const phoneRaw = str(f, 'client_phone'), phone = phoneRaw ? normalizePhone(phoneRaw) : null;
+  const phoneRaw = str(f, 'client_phone'), phone = normalizePhone(phoneRaw);
   const trRaw = str(f, 'transferred'), transferred = parseAmount(trRaw);
   const net = parseAmount(str(f, 'net')), days = parseAmount(str(f, 'days'));
   if (!name) return { error: 'اكتب اسم الحملة.' };
-  if (phoneRaw && !phone) return { error: 'رقم التليفون مش مظبوط.' };
+  if (!phone) return { error: phoneRaw ? 'رقم التليفون مش مظبوط.' : 'اكتب رقم تليفون العميل.' };
   if (type !== 'new' && type !== 'old') return { error: 'اختار عميل جديد ولا قديم.' };
   if (transferred == null || transferred <= 0 || transferred > MAX) return { error: 'اكتب العميل محول كام.' };
   if (net == null || net <= 0 || net > MAX) return { error: 'اكتب الصافي.' };
