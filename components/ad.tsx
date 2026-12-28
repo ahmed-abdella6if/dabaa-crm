@@ -2,8 +2,8 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useRef, useState, useTransition } from 'react';
-import { Check, Circle, Copy, MessageCircle, Pencil, Trash2 } from 'lucide-react';
-import { deleteAd, finishAd, saveAd, toggleReview } from '@/app/actions';
+import { Check, Circle, Copy, ExternalLink, MessageCircle, Pencil, RefreshCw, Trash2, Undo2 } from 'lucide-react';
+import { deleteAd, finishAd, saveAd, swapAd, toggleReview, undoSwap } from '@/app/actions';
 import type { Ad } from '@/lib/data';
 import { dayLabel, days, money, parseAmount, waPhone } from '@/lib/text';
 import { Drop, Pick, sendShot, View } from './shots';
@@ -48,10 +48,15 @@ export function Shots({ ad, editable, replace }: { ad: Ad; editable: boolean; re
     })}</div>
   );
 }
+const round = (n: number) => Math.round(n * 100) / 100;
+const oldSpend = (ad: Ad) => round(ad.swaps.reduce((s, w) => s + w.spend, 0));
+
 export function Finish({ ad }: { ad: Ad }) {
   const r = useRouter();
   const d = useRef<HTMLDialogElement>(null);
-  const [spend, setSpend] = useState(ad.spend == null ? '' : String(ad.spend));
+  // بعد التبديل بنسأل عن الجديد بس، والقديم متسجل صرفه
+  const old = oldSpend(ad);
+  const [spend, setSpend] = useState(ad.spend == null || (old && ad.spend <= old) ? '' : String(round(ad.spend - old)));
   const [file, setFile] = useState<File | null>(null);
   const [st, set] = useState<{ busy?: boolean; err?: string }>({});
   const has = ad.shots.some((s) => s.kind === 'withdrawal');
@@ -70,13 +75,78 @@ export function Finish({ ad }: { ad: Ad }) {
     }}>
       <h2>اقفل إعلان {ad.name}</h2>
       <Pick label={has ? 'اسكرين جديدة (لو عايز تغيرها)' : 'اسكرين السحب'} file={file} onPick={setFile} />
-      <label className="field"><span>الإعلان صرف كام؟</span><input className="input" inputMode="decimal" value={spend} onChange={(e) => setSpend(e.target.value)} required />
-        <small>الصافي {money(ad.net)}. أي زيادة بتتخصم من المكسب.</small></label>
+      <label className="field"><span>{old ? 'الإعلان الجديد صرف كام؟' : 'الإعلان صرف كام؟'}</span><input className="input" inputMode="decimal" value={spend} onChange={(e) => setSpend(e.target.value)} required />
+        <small>{old > 0 && <>القديم صرف {money(old)}، يبقى المجموع {money(old + (parseAmount(spend) ?? 0))}. </>}الصافي {money(ad.net)}. أي زيادة بتتخصم من المكسب.</small></label>
       {st.err && <p className="alert e" role="alert">{st.err}</p>}
       <div className="row"><button className="btn p grow" disabled={st.busy}>{st.busy ? 'بيتحفظ…' : 'خلّص الإعلان'}</button>
         <button type="button" className="btn" onClick={() => d.current?.close()}>إلغاء</button></div>
     </form></dialog>
   </>;
+}
+export function SwapAd({ ad }: { ad: Ad }) {
+  const d = useRef<HTMLDialogElement>(null);
+  const [n, setN] = useState(0);
+  return <>
+    <button className="btn s grow" onClick={() => { setN(n + 1); d.current?.showModal(); }}><RefreshCw size={17} />بدّل الإعلان</button>
+    <dialog ref={d}>{n > 0 && <SwapForm key={n} ad={ad} close={() => d.current?.close()} />}</dialog>
+  </>;
+}
+function SwapForm({ ad, close }: { ad: Ad; close: () => void }) {
+  const r = useRouter();
+  const before = oldSpend(ad);
+  const [spend, setSpend] = useState(ad.spend == null || (before && ad.spend <= before) ? '' : String(round(ad.spend - before)));
+  const [stop, setStop] = useState<File | null>(null);
+  const [act, setAct] = useState<File | null>(null);
+  const [st, set] = useState<{ busy?: boolean; err?: string }>({});
+  const saved = useRef(false);
+  const v = parseAmount(spend), left = v == null ? null : round(ad.net - before - v);
+  return (
+    <form className="stack" onSubmit={async (e) => {
+      e.preventDefault();
+      const f = new FormData(e.currentTarget);
+      if (!stop && !saved.current) return set({ err: 'حط اسكرين وقف الإعلان القديم.' });
+      set({ busy: true });
+      try {
+        // لو صورة فشلت بعد الحفظ، المرة التانية ترفع الصور بس
+        if (!saved.current) { const s = await swapAd(ad.id, f); if (s.error) return set({ err: s.error }); saved.current = true; }
+        if (stop) { await sendShot('swap', ad.id, stop); setStop(null); }
+        if (act) { await sendShot('activation', ad.id, act); setAct(null); }
+        close(); r.refresh();
+      } catch (x: any) { set({ err: saved.current ? `الإعلان اتبدّل، بس ${x.message}` : 'محفظش. اتأكد من النت وجرب تاني.' }); }
+    }}>
+      <div className="stack-s"><h2>بدّل إعلان {ad.name}</h2><p className="muted small">نفس العميل ونفس الفلوس. القديم هيتحفظ في سجل الإعلان.</p></div>
+      <label className="field"><span>القديم صرف كام؟</span><input className="input" name="spend" inputMode="decimal" value={spend} onChange={(e) => setSpend(e.target.value)} required /></label>
+      {left != null && <p className={`alert ${left > 0 ? 'k' : 'e'}`} role="status">{left > 0 ? <>متبقي للإعلان الجديد: <b>{money(left)}</b> من {money(ad.net)}</> : left < 0 ? <>القديم صرف زيادة عن الصافي {money(-left)}. أي صرف جديد هيتخصم من المكسب.</> : 'الصافي خلص كله. أي صرف جديد هيتخصم من المكسب.'}</p>}
+      <label className="field"><span>اسم الحملة الجديدة</span><input className="input" name="name" required maxLength={200} /><small>زي ما هو على Ads Manager، ومختلف عن القديم. واكتب فيه رقم العميل.</small></label>
+      <label className="field"><span>كابشن الإعلان الجديد</span><textarea className="input" name="caption" rows={3} /></label>
+      <label className="field"><span>لينك البوست الجديد</span><input className="input ltr" name="post_url" inputMode="url" placeholder="https://" /></label>
+      <label className="field"><span>الجديد هيشتغل كام يوم؟</span><input className="input" name="days" inputMode="numeric" defaultValue={ad.remaining || ''} required /><small>{ad.remaining ? `الباقي من القديم ${days(ad.remaining)}. غيّره لو هتزودوا أيام.` : 'أيام القديم خلصت. اكتب أيام الجديد من النهارده.'}</small></label>
+      <div className="grid2"><Pick label="اسكرين وقف القديم" file={stop} onPick={setStop} /><Pick label="اسكرين تفعيل الجديد" file={act} onPick={setAct} /></div>
+      {st.err && <p className="alert e" role="alert">{st.err}</p>}
+      <div className="row"><button className="btn p grow" disabled={st.busy}>{st.busy ? 'بيتحفظ…' : 'بدّل الإعلان'}</button>
+        <button type="button" className="btn" onClick={() => { close(); if (saved.current) r.refresh(); }}>{saved.current ? 'اقفل' : 'إلغاء'}</button></div>
+    </form>
+  );
+}
+export const PostLink = ({ url }: { url: string }) => <a className="btn s" href={url} target="_blank" rel="noopener noreferrer"><ExternalLink size={17} />افتح البوست</a>;
+/** الإعلانات اللي اتبدلت، الأحدث فوق */
+export function Swaps({ ad, editable }: { ad: Ad; editable: boolean }) {
+  const [busy, go] = useTransition();
+  const [err, setErr] = useState('');
+  if (!ad.swaps.length) return null;
+  return (
+    <section className="card stack"><h2 style={{ margin: 0 }}>الإعلانات اللي قبله</h2>
+      <p className="muted small">الصرف اللي فوق محسوب على الكل. الإعلان الحالي صرف {money(Math.max(0, round((ad.spend ?? 0) - oldSpend(ad))))}.</p>
+      <div className="list">{ad.swaps.map((s, i) => <div key={s.id} className="stack-s">
+        <div className="row between"><b style={{ overflowWrap: 'anywhere' }}>{s.name}</b><b>{money(s.spend)}</b></div>
+        <p className="muted small">اتبدّل يوم {dayLabel(s.day)}</p>
+        {s.caption && <p className="small">{s.caption.slice(0, 160)}</p>}
+        <div className="shots">{s.act_shot && <View id={s.act_shot} label="التفعيل" />}{s.stop_shot ? <View id={s.stop_shot} label="الوقف" /> : editable && i === 0 && <Drop kind="swap" target={ad.id} label="ضيف الوقف" />}</div>
+        <div className="row wrap">{s.post_url && <PostLink url={s.post_url} />}
+          {i === 0 && editable && ad.status !== 'done' && <button className="btn s" disabled={busy} onClick={() => confirm(`ترجّع "${s.name}" مكان الإعلان الحالي؟`) && go(async () => { const x = await undoSwap(s.id); setErr(x.error ?? ''); })}><Undo2 size={17} />رجّع التبديل</button>}</div>
+      </div>)}</div>{err && <p className="alert e" role="alert">{err}</p>}
+    </section>
+  );
 }
 export function ClientLink({ phone }: { phone: string }) {
   const [ok, set] = useState(false);
@@ -97,13 +167,13 @@ export function AdCard({ ad, me, admins }: { ad: Ad; me: Me; admins: Admins }) {
   const mine = me.admin || ad.created_by === me.id;
   return (
     <article className="card ad">
-      <div className="row between wrap"><Status ad={ad} /><span className={`pill ${ad.client_type === 'new' ? 'new' : ''}`}>{ad.client_type === 'new' ? 'عميل جديد' : 'عميل قديم'}</span></div>
+      <div className="row between wrap"><span className="row wrap"><Status ad={ad} />{ad.swaps.length > 0 && <span className="pill">اتبدّل</span>}</span><span className={`pill ${ad.client_type === 'new' ? 'new' : ''}`}>{ad.client_type === 'new' ? 'عميل جديد' : 'عميل قديم'}</span></div>
       <div><h3><Link href={`/app/ads/${ad.id}`}>{ad.name}</Link></h3>
         <p className="muted small">تفعيلة {ad.number} · {dayLabel(ad.start_date)}{ad.account_name && <> · <bdi>{ad.account_name}</bdi></>} · {ad.created_by_name}</p></div>
       <Shots ad={ad} editable={mine} />
       <Figs ad={ad} />
       <Reviews ad={ad} me={me} admins={admins} />
-      <div className="row">{mine && ad.status !== 'done' && <Finish ad={ad} />}
+      <div className="row wrap">{mine && ad.status !== 'done' && <><Finish ad={ad} /><SwapAd ad={ad} /></>}
         <Link className="btn s grow" href={`/app/ads/${ad.id}`}><Pencil size={17} />{mine ? 'عدّل' : 'افتح'}</Link></div>
     </article>
   );
@@ -141,6 +211,7 @@ export function AdForm({ ad, accounts, today, pre }: { ad?: Ad; pre?: Prefill; a
       <div className="field"><span>العميل</span><div className="seg" role="radiogroup" aria-label="العميل">
         <label><input type="radio" name="client_type" value="new" defaultChecked={ad?.client_type === 'new'} required />عميل جديد</label>
         <label><input type="radio" name="client_type" value="old" defaultChecked={ad?.client_type === 'old'} />عميل قديم</label></div></div>
+      <label className="field"><span>لينك البوست (لو موجود)</span><input className="input ltr" name="post_url" inputMode="url" placeholder="https://" defaultValue={ad?.post_url ?? ''} /></label>
       <div className="grid2">
         <label className="field"><span>محول كام</span><input className="input" name="transferred" inputMode="decimal" value={t} onChange={(e) => setT(e.target.value)} /><small>سيبه فاضي لو محولش</small></label>
         <label className="field"><span>الصافي كام</span><input className="input" name="net" inputMode="decimal" value={n} onChange={(e) => setN(e.target.value)} required /><small>ميزانية الإعلان</small></label>

@@ -1,7 +1,7 @@
 'use client';
 import { useActionState } from 'react';
 import { loginAdmin, loginStaff, track } from '@/app/actions';
-import { days, money, timeLabel } from '@/lib/text';
+import { dayLabel, days, money, timeLabel } from '@/lib/text';
 import type { ClientAd } from '@/lib/auth';
 
 export function Door({ children }: { children: React.ReactNode }) {
@@ -54,6 +54,7 @@ function ClientCard({ a }: { a: ClientAd }) {
         {on && a.remaining != null && <span className="muted small">باقي {days(a.remaining)} من {a.days}</span>}
       </div>
       <div className="stack-s"><h2>{a.name}</h2>{a.caption && <p className="muted small">{a.caption.slice(0, 160)}</p>}</div>
+      {a.swapped_on && <p className="muted small">ده الإعلان الجديد، بدأ يوم {dayLabel(a.swapped_on)}.{a.updated_at && ' الصرف محسوب مع الإعلان اللي قبله.'}</p>}
       {a.updated_at ? <>
         <p><span className="results">{money(a.results ?? 0)}</span> <b>{RESULT[a.result_type ?? 'other']}</b></p>
         <dl className="figs" style={{ gridTemplateColumns: 'repeat(3,1fr)' }}>

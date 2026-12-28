@@ -1,5 +1,5 @@
 // ربط الحملة بإعلانها، بالترتيب: الكابشن، رقم التليفون، رقم التفعيلة، اسم الحملة
-import { latinDigits, normalize, phoneIn } from './text.ts';
+import { latinDigits, nameBase, normalize, phoneIn } from './text.ts';
 
 export type AdLite = {
   id: string; number: number; name: string; caption: string | null; client_phone: string | null;
@@ -46,4 +46,11 @@ export function matchCampaign(campaign: { name: string; ad_account_id: string; p
 
   const name = normalize(campaign.name);
   return name ? pick(ads.filter((a) => normalize(a.name) === name)) : null;
+}
+
+/** الحملة دي بالكابشن أو الاسم ده، من غير ما نبص على الرقم */
+export function sameText(c: { name: string; ad_account_id: string }, t: { name: string; caption: string | null }): boolean {
+  const b = nameBase(c.name);
+  return (!!b && b === nameBase(t.name)) ||
+    matchCampaign({ ...c, phone: null }, [{ id: 'x', number: -1, name: t.name, caption: t.caption, client_phone: null, ad_account_id: null, done: false }]) === 'x';
 }

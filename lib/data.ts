@@ -1,18 +1,28 @@
 import type { Q } from './db.ts';
 
 export type Shot = { id: string; kind: string };
+export type Swap = { id: string; day: string; name: string; caption: string | null; post_url: string | null; spend: number; stop_shot: string | null; act_shot: string | null };
 export type Ad = {
   id: string; number: number; name: string; client_phone: string | null; caption: string | null; client_type: 'new' | 'old';
   transferred: number | null; net: number; spend: number | null; days: number; start_date: string; stopped_on: string | null;
   ad_account_id: string | null; account_name: string | null; created_by: string; created_by_name: string;
   status: 'active' | 'waiting' | 'done'; remaining: number; over: number; profit: number | null;
+  post_url: string | null; swaps: Swap[];
   shots: Shot[]; reviews: string[];
 };
 
 const AD = `select v.id, v.number, v.name, v.client_phone, v.caption, v.client_type, v.transferred, v.net, v.spend, v.days,
   v.start_date::text as start_date, v.stopped_on::text as stopped_on, v.ad_account_id, v.account_name, v.created_by, v.created_by_name,
-  v.status, v.remaining, v.over, v.profit,
-  coalesce((select json_agg(f) from (select distinct on (kind) id, kind from app.files where ad_id = v.id order by kind, created_at desc) f), '[]') as shots,
+  v.status, v.remaining, v.over, v.profit, v.post_url,
+  coalesce((select json_agg(f) from (select distinct on (kind) id, kind from app.files where ad_id = v.id
+      -- بعد التبديل، التفعيل القديم بيروح لسجل القديم
+      and (kind <> 'activation' or created_at >= coalesce((select max(at) from app.ad_swaps where ad_id = v.id), '-infinity'))
+    order by kind, created_at desc) f), '[]') as shots,
+  coalesce((select json_agg(json_build_object('id', s.id, 'day', (s.at at time zone 'Africa/Cairo')::date, 'name', s.name, 'caption', s.caption,
+      'post_url', s.post_url, 'spend', s.spend::float8,
+      'stop_shot', (select f.id from app.files f where f.ad_id = s.ad_id and f.kind = 'swap' and f.created_at >= s.at and (s.next is null or f.created_at < s.next) order by f.created_at desc limit 1),
+      'act_shot', (select f.id from app.files f where f.ad_id = s.ad_id and f.kind = 'activation' and f.created_at < s.at and (s.prev is null or f.created_at >= s.prev) order by f.created_at desc limit 1)
+    ) order by s.at desc) from (select *, lead(at) over (order by at) as next, lag(at) over (order by at) as prev from app.ad_swaps where ad_id = v.id) s), '[]') as swaps,
   coalesce((select json_agg(member_id) from app.ad_reviews where ad_id = v.id), '[]') as reviews
   from app.ads_v v`;
 

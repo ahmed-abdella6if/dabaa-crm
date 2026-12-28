@@ -110,7 +110,7 @@ export async function changePassword(memberId: string, old: string, hash: string
 export type ClientAd = {
   name: string; caption: string | null; status: 'active' | 'waiting' | 'done'; remaining: number | null; days: number | null;
   spend: number | null; pct: number | null; results: number | null; result_type: string | null;
-  reach: number | null; impressions: number | null; updated_at: string | null;
+  reach: number | null; impressions: number | null; updated_at: string | null; swapped_on: string | null;
 };
 
 export async function clientAds(phoneRaw: string): Promise<{ error?: string; ads?: ClientAd[] }> {
@@ -126,11 +126,12 @@ export async function clientAds(phoneRaw: string): Promise<{ error?: string; ads
     select a.name, a.caption, a.status, a.remaining, a.days, a.spend,
       case when a.spend is not null then least(100, round(a.spend / a.net * 100))::int end as pct,
       top.results::float8 as results, top.result_type, s.reach::float8 as reach, s.impressions::float8 as impressions,
-      ${at.replace('%s', 's.updated_at')}
+      ${at.replace('%s', 's.updated_at')},
+      (select (max(at) at time zone 'Africa/Cairo')::date::text from app.ad_swaps where ad_id = a.id) as swapped_on
     from app.ads_v a
     left join lateral (select sum(reach) as reach, sum(impressions) as impressions, max(updated_at) as updated_at
-      from app.campaigns where ad_id = a.id) s on true
-    left join lateral (select sum(results) as results, result_type from app.campaigns where ad_id = a.id
+      from app.campaigns where ad_id = a.id and swap_id is null) s on true
+    left join lateral (select sum(results) as results, result_type from app.campaigns where ad_id = a.id and swap_id is null
       group by result_type order by sum(spend) desc limit 1) top on true
     where (a.client_phone = $1 or (a.client_phone is null
         and exists (select 1 from app.campaigns c where c.ad_id = a.id and coalesce(c.phone_fix, c.phone) = $1)))
@@ -140,7 +141,7 @@ export async function clientAds(phoneRaw: string): Promise<{ error?: string; ads
     ...await q<ClientAd>(`
     select c.name, null as caption, case when c.running then 'active' else 'done' end as status, null as remaining, null as days,
       c.spend::float8 as spend, null as pct, c.results::float8 as results, c.result_type, c.reach::float8 as reach,
-      c.impressions::float8 as impressions, ${at.replace('%s', 'c.updated_at')}
+      c.impressions::float8 as impressions, ${at.replace('%s', 'c.updated_at')}, null as swapped_on
     from app.campaigns c where c.link is null and coalesce(c.phone_fix, c.phone) = $1
       and (c.running or c.updated_at > now() - interval '45 days')
     order by c.running desc, c.spend desc limit 30`, [phone]),

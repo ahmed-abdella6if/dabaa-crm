@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import { asMember, asSystem, migrate, openLocal, openRemote, type Backend, type Q } from '../lib/db.ts';
 import { ingest } from '../lib/ingest.ts';
 import { parseCsv } from '../lib/sheet.ts';
+import { autolink } from '../lib/ingest.ts';
+import { claimOld, swapAd, undoSwap } from '../lib/swap.ts';
+import { listAds } from '../lib/data.ts';
 
 let db: Backend, dab3: string, khaled: string, mona: string, mido: string, acc: string;
 const as = <T>(id: string, fn: (q: Q) => Promise<T>) => asMember(id, fn, db);
@@ -228,4 +231,74 @@ test('الموظف ميوصلش من الأرقام للبرايفت ولا ال
   assert.equal((await as(mona, (q) => q('select 1 from app.campaigns'))).length, 0);
   await as(dab3, (q) => q('update app.members set active=false where id=$1', [mido]));
   assert.equal((await names(mido)).length, 0);
+});
+
+const mkSwap = async (a: string, name: string, phone: string | null, net = 1000) => (await as(mona, (q) => q<{ id: string }>(
+  `insert into app.ads (name, client_type, transferred, net, days, client_phone, ad_account_id, start_date) values ($1,'new',1300,$4,5,$2,$3,app.today()-2) returning id`, [name, phone, a, net])))[0].id;
+const doSwap = async (who: string, id: string, spend: number, name: string, days = 3) => {
+  const e = await as(who, (q) => swapAd(q, id, { spend, name, caption: null, url: 'https://fb.com/1', days }));
+  if (!e) await sys(async (q) => { await claimOld(q, id); await autolink(q); });
+  return e;
+};
+
+test('تبديل إعلان مربوط بالشيت: الصرف بيتجمع مرة واحدة والمكسب صح', async () => {
+  const a = await newAcc('swap1'), id = await mkSwap(a, 'قديم', '01055500001');
+  await send(a, line('قديم 01055500001', 380) + line('ثابتة', 50));
+  assert.equal((await ad(id)).spend, 380);
+  assert.equal(await doSwap(mona, id, 400, 'جديد 01055500001'), null);
+  let r = await ad(id);
+  assert.deepEqual([r.spend, r.days, r.remaining, r.status, r.name, r.profit], [400, 5, 3, 'active', 'جديد 01055500001', 300]);
+  await send(a, line('جديد 01055500001', 100) + line('ثابتة', 50)); // القديم اختفى من الشيت
+  assert.equal((await ad(id)).spend, 500);
+  await send(a, line('جديد 01055500001', 640) + line('قديم 01055500001', 410) + line('ثابتة', 50)); // القديم رجع برقم أحدث
+  r = await ad(id);
+  assert.deepEqual([r.spend, r.over, r.profit], [1050, 50, 250]);
+  const [full] = await as(mona, (q) => listAds(q, { id }));
+  assert.deepEqual([full.swaps.length, full.swaps[0].spend, full.swaps[0].name], [1, 410, 'قديم']);
+});
+
+test('التبديل اتسجل متأخر: الجديد كان في الشيت ومربوط قبلها', async () => {
+  const a = await newAcc('swap2'), id = await mkSwap(a, 'أول', '01055500002');
+  await send(a, line('أول 01055500002', 400) + line('ثابتة', 50));
+  await send(a, line('تاني 01055500002', 60) + line('ثابتة', 50));
+  assert.equal((await ad(id)).spend, 460);
+  await doSwap(mona, id, 400, 'تاني 01055500002');
+  assert.equal((await ad(id)).spend, 460);
+  await send(a, line('تاني 01055500002', 100) + line('ثابتة', 50));
+  assert.equal((await ad(id)).spend, 500);
+});
+
+test('تبديل من غير شيت، وتبديلين ورا بعض، والقديم ينزل في الشيت بعدها', async () => {
+  const a = await newAcc('swap3'), id = await mkSwap(a, 'ألف', null);
+  await doSwap(mona, id, 200, 'باء');
+  assert.equal((await ad(id)).spend, 200);
+  await doSwap(mona, id, 300, 'جيم');
+  assert.equal((await ad(id)).spend, 500);
+  await send(a, line('ألف', 190) + line('باء', 320) + line('جيم', 40));
+  assert.equal((await ad(id)).spend, 560); // 200 + 320 + 40
+  assert.equal((await camps(a)).filter((c: any) => c.link === 'ad').length, 3);
+});
+
+test('التبديل بيترجع زي ما كان، والآخر بس', async () => {
+  const a = await newAcc('swap4'), id = await mkSwap(a, 'أصلي', '01055500004');
+  await send(a, line('أصلي 01055500004', 380) + line('ثابتة', 50));
+  await doSwap(mona, id, 400, 'بديل');
+  await doSwap(mona, id, 100, 'بديل تالت');
+  const swaps = (await as(mona, (q) => listAds(q, { id })))[0].swaps;
+  assert.equal(await as(mona, (q) => undoSwap(q, swaps[1].id)), false);
+  assert.equal(await as(mido, (q) => undoSwap(q, swaps[0].id)), false);
+  for (const s of swaps) { assert.equal(await as(mona, (q) => undoSwap(q, s.id)), true); await sys(autolink); }
+  const r = await ad(id);
+  assert.deepEqual([r.name, r.days, r.spend], ['أصلي', 5, 380]);
+});
+
+test('التبديل لصاحب الإعلان والإدارة بس، وبنفس الاسم مرفوض، والخالص مبيتبدلش', async () => {
+  const a = await newAcc('swap5'), id = await mkSwap(a, 'ممنوع', null);
+  await as(khaled, (q) => q('update app.members set active=true, sees_all=true where id=$1', [mido]));
+  assert.match((await doSwap(mido, id, 1, 'حاجة'))!, /مسموح/);
+  await denied(as(mido, (q) => q(`insert into app.ad_swaps (ad_id, spend, name, days) values ($1, 1, 'x', 1)`, [id])));
+  assert.match((await doSwap(mona, id, 1, 'ممنوع 01055500009'))!, /يختلف/);
+  assert.equal(await doSwap(khaled, id, 1, 'مسموح للإدارة'), null);
+  await as(mona, (q) => q('update app.ads set completed_at=now() where id=$1', [id]));
+  assert.match((await doSwap(mona, id, 1, 'بعد ما خلص'))!, /خلص/);
 });

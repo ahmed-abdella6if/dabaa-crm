@@ -6,6 +6,7 @@ import { hashPassword, newToken, sha256 } from '@/lib/crypto';
 import { asMember, asSystem, type Q } from '@/lib/db';
 import { autolink, ingest } from '@/lib/ingest';
 import { parseFile, SheetError } from '@/lib/sheet';
+import { claimOld, swapAd as swap, undoSwap as undo } from '@/lib/swap';
 import { normalizePhone, parseAmount } from '@/lib/text';
 
 export type State = { error?: string; ok?: string; id?: string };
@@ -14,6 +15,8 @@ const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Dat
 const isId = (s: string) => /^[0-9a-f-]{36}$/i.test(s);
 const done = () => revalidatePath('/app', 'layout');
 const MAX = 9_999_999;
+/** undefined = لينك مش مظبوط */
+const link = (s: string) => { if (!s) return null; const u = /^https?:\/\//i.test(s) ? s : `https://${s}`; return s.length <= 1000 && !/\s/.test(s) && URL.canParse(u) && u.includes('.') ? u.replace(/^https?/i, (p) => p.toLowerCase()) : undefined; };
 
 // ---------- الدخول ----------
 export async function loginAdmin(_: State, f: FormData): Promise<State> {
@@ -50,14 +53,16 @@ export async function saveAd(f: FormData): Promise<State> {
   if (!isDate(start)) return { error: 'اختار تاريخ البداية.' };
   if (!isId(acc)) return { error: 'اختار الحساب الإعلاني.' };
   const vals = [name, phone, str(f, 'caption').slice(0, 5000) || null, type, transferred, net, days, start, acc];
+  const url = link(str(f, 'post_url'));
+  if (url === undefined) return { error: 'لينك البوست مش مظبوط. انسخه من فيسبوك أو انستجرام.' };
 
   const rows = await asMember(me.id, (q) => id
     ? q<{ id: string }>(`update app.ads set name=$1, client_phone=$2, caption=$3, client_type=$4, transferred=$5, net=$6, start_date=$8,
           ad_account_id=$9, stopped_on = case when $11::boolean then coalesce(stopped_on, app.today()) end,
           completed_at = case when days <> $7 and not $11::boolean and $8::date + $7::int > app.today() then null else completed_at end,
-          days=$7 where id=$10 and deleted_at is null returning id`, [...vals, id, f.get('stopped') === 'on'])
-    : q<{ id: string }>(`insert into app.ads (name, client_phone, caption, client_type, transferred, net, days, start_date, ad_account_id)
-          values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning id`, vals));
+          post_url=$12, days=$7 where id=$10 and deleted_at is null returning id`, [...vals, id, f.get('stopped') === 'on', url])
+    : q<{ id: string }>(`insert into app.ads (name, client_phone, caption, client_type, transferred, net, days, start_date, ad_account_id, post_url)
+          values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning id`, [...vals, url]));
   if (!rows.length) return { error: 'مش مسموحلك تعدل الإعلان ده.' };
   const camp = str(f, 'campaign');
   if (!id && me.role === 'admin' && isId(camp))
@@ -67,10 +72,33 @@ export async function saveAd(f: FormData): Promise<State> {
   return { id: rows[0].id };
 }
 
+/** نفس العميل ونفس الفلوس، بإعلان جديد مكان القديم */
+export async function swapAd(id: string, f: FormData): Promise<State> {
+  const me = await auth.requireMember();
+  const name = str(f, 'name').slice(0, 200), spend = parseAmount(str(f, 'spend')), days = parseAmount(str(f, 'days')), url = link(str(f, 'post_url'));
+  if (!isId(id)) return { error: 'الإعلان ده مش موجود.' };
+  if (spend == null || spend < 0 || spend > MAX) return { error: 'اكتب الإعلان القديم صرف كام.' };
+  if (!name) return { error: 'اكتب اسم الحملة الجديدة.' };
+  if (url === undefined) return { error: 'لينك البوست مش مظبوط. انسخه من فيسبوك أو انستجرام.' };
+  if (days == null || !Number.isInteger(days) || days < 1 || days > 365) return { error: 'اكتب الإعلان الجديد هيشتغل كام يوم.' };
+  const error = await asMember(me.id, (q) => swap(q, id, { spend, name, caption: str(f, 'caption').slice(0, 5000) || null, url, days }));
+  if (error) return { error };
+  await asSystem(async (q) => { await claimOld(q, id); await autolink(q); });
+  done();
+  return { ok: 'الإعلان اتبدّل.' };
+}
+export async function undoSwap(id: string): Promise<State> {
+  const ok = isId(id) && await auth.run((q) => undo(q, id));
+  if (!ok) return { error: 'التبديل ده مينفعش يترجع.' };
+  await asSystem(autolink);
+  done();
+  return { ok: 'رجع زي ما كان.' };
+}
+
 export async function finishAd(id: string, spendRaw: string): Promise<State> {
   const spend = parseAmount(spendRaw);
   if (spend == null || spend < 0 || spend > MAX) return { error: 'اكتب الإعلان صرف كام.' };
-  const r = await auth.run((q) => q(`update app.ads a set spend=$2, completed_at=coalesce(completed_at, now()) where id=$1 and deleted_at is null
+  const r = await auth.run((q) => q(`update app.ads a set spend=$2::numeric + coalesce((select sum(w.spend) from app.ad_swaps w where w.ad_id = a.id), 0), completed_at=coalesce(completed_at, now()) where id=$1 and deleted_at is null
     and exists (select 1 from app.files f where f.ad_id = a.id and f.kind = 'withdrawal') returning id`, [id, spend]));
   if (!r.length) return { error: 'حط اسكرين السحب الأول.' };
   done();
@@ -89,7 +117,7 @@ export async function toggleReview(id: string) {
 export async function deleteAd(id: string) {
   await auth.requireAdmin();
   await auth.run(async (q) => {
-    await q(`update app.campaigns set link=null, ad_id=null where ad_id=$1`, [id]);
+    await q(`update app.campaigns set link=null, ad_id=null, swap_id=null where ad_id=$1`, [id]);
     await q('update app.ads set deleted_at=now() where id=$1', [id]);
   });
   done();
@@ -133,7 +161,7 @@ export async function linkCampaign(id: string, target: string): Promise<State> {
       'select name, ad_id, our_ad_id from app.campaigns where id=$1', [id]);
     if (!c) return;
     const set = (link: string, ad: string | null, our: string | null, owner: string | null) =>
-      q('update app.campaigns set link=$2, ad_id=$3, our_ad_id=$4, private_owner=$5 where id=$1', [id, link, ad, our, owner]);
+      q('update app.campaigns set link=$2, ad_id=$3, our_ad_id=$4, private_owner=$5, swap_id=null where id=$1', [id, link, ad, our, owner]);
     if (target === 'ours') {
       const [o] = await q<{ id: string }>('insert into app.our_ads (name) values ($1) returning id', [c.name]);
       await set('ours', null, o.id, null);

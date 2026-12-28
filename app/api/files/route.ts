@@ -16,7 +16,7 @@ export async function POST(req: Request) {
   if (!me) return Response.json({ error: 'سجّل دخولك تاني.' }, { status: 401 });
   const f = await req.formData();
   const kind = String(f.get('kind')), target = String(f.get('target')), file = f.get('file');
-  if (!['activation', 'transfer', 'withdrawal', 'private'].includes(kind) || !/^[0-9a-f-]{36}$/i.test(target) || !(file instanceof File))
+  if (!['activation', 'transfer', 'withdrawal', 'private', 'swap'].includes(kind) || !/^[0-9a-f-]{36}$/i.test(target) || !(file instanceof File))
     return Response.json({ error: 'بيانات ناقصة.' }, { status: 400 });
   if (file.size > 4_000_000) return Response.json({ error: 'الصورة كبيرة.' }, { status: 413 });
   const data = new Uint8Array(await file.arrayBuffer());

@@ -1,5 +1,5 @@
 import { notFound } from 'next/navigation';
-import { AdForm, ClientLink, DeleteAd, Figs, Finish, Shots, Status } from '@/components/ad';
+import { AdForm, ClientLink, DeleteAd, Figs, Finish, PostLink, Shots, Status, SwapAd, Swaps } from '@/components/ad';
 import { LinkSelect } from '@/components/spend';
 import { requireMember, run } from '@/lib/auth';
 import { accounts, adOptions, listAds } from '@/lib/data';
@@ -16,9 +16,10 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   return <>
     <div className="top"><div className="stack-s"><h1>{ad.name}</h1><p className="muted small">تفعيلة {ad.number} · {dayLabel(ad.start_date)} · {ad.created_by_name}</p></div><Status ad={ad} /></div>
     <div className="cols">
-      {mine ? <AdForm key={ad.id} ad={ad} accounts={d.acc.filter((a) => a.active || a.id === ad.ad_account_id)} today={cairoToday()} /> : <div className="card stack">{ad.caption && <p>{ad.caption}</p>}<Figs ad={ad} /></div>}
+      {mine ? <AdForm key={`${ad.id}-${ad.swaps[0]?.id ?? ''}`} ad={ad} accounts={d.acc.filter((a) => a.active || a.id === ad.ad_account_id)} today={cairoToday()} /> : <div className="card stack">{ad.caption && <p>{ad.caption}</p>}<Figs ad={ad} /></div>}
       <div className="stack" style={{ gap: 18 }}>
-        <section className="card stack"><Figs ad={ad} /><Shots ad={ad} editable={mine} replace />{mine && ad.status !== 'done' && <div className="row"><Finish ad={ad} /></div>}</section>
+        <section className="card stack"><Figs ad={ad} /><Shots ad={ad} editable={mine} replace />{mine && ad.status !== 'done' && <div className="row wrap"><Finish ad={ad} /><SwapAd ad={ad} /></div>}{ad.post_url && <div className="row"><PostLink url={ad.post_url} /></div>}</section>
+        <Swaps ad={ad} editable={mine} />
         {ad.client_phone && <section className="card"><h2>لينك المتابعة للعميل</h2><ClientLink phone={ad.client_phone} /></section>}
         {admin && <section className="card stack"><h2 style={{ margin: 0 }}>الحملة على ميتا</h2>{d.camps.length ? d.camps.map((c) => <div key={c.id} className="stack-s"><p className="row between"><span className="small">{c.name}</span><b>{money(c.spend)}</b></p><LinkSelect id={c.id} name={c.name} ads={d.opts} value={ad.id} /></div>)
           : <p className="muted small">لسه متربطتش بحملة. هتتربط لوحدها مع أول شيت.</p>}</section>}

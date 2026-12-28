@@ -1,6 +1,6 @@
 // تسجيل الشيت: بيشتغل بصلاحية النظام بعد ما اللي بينادي يتأكد إنه أدمن أو كلود
 import type { Q } from './db.ts';
-import { matchCampaign, type AdLite } from './match.ts';
+import { matchCampaign, sameText, type AdLite } from './match.ts';
 import { SheetError, type Sheet } from './sheet.ts';
 import { nameBase as base, phoneIn } from './text.ts';
 
@@ -8,22 +8,40 @@ import { nameBase as base, phoneIn } from './text.ts';
 export async function autolink(q: Q) {
   const open = await q<{ id: string; name: string; ad_account_id: string; phone: string | null }>(
     'select id, name, ad_account_id, coalesce(phone_fix, phone) as phone from app.campaigns where link is null');
+  // إعلانات اتبدلت: حملة القديم تتحسب على القديم، حتى لو نزلت في الشيت بعد التبديل
+  const swaps = await q<{ id: string; ad_id: string; name: string; caption: string | null; account: string | null; now_name: string; now_caption: string | null }>(
+    `select s.id, s.ad_id, s.name, s.caption, a.ad_account_id as account, a.name as now_name, a.caption as now_caption
+     from app.ad_swaps s join app.ads a on a.id = s.ad_id where a.deleted_at is null order by s.at`);
+  const oldOf = (c: { name: string; ad_account_id: string }, ad: string | null) => {
+    const hit = swaps.filter((s) => (ad ? s.ad_id === ad : !s.account || s.account === c.ad_account_id)
+      && sameText(c, s) && !sameText(c, { name: s.now_name, caption: s.now_caption }));
+    return new Set(hit.map((s) => s.ad_id)).size === 1 ? hit[0] : undefined;
+  };
   if (open.length) {
     const ads = await q<AdLite>(`select id, number, name, caption, client_phone, ad_account_id, completed_at is not null as done
       from app.ads where deleted_at is null`);
-    const links = open.map((c) => ({ id: c.id, ad: matchCampaign(c, ads) })).filter((l) => l.ad);
+    const links = open.map((c) => {
+      const ad = matchCampaign(c, ads), old = swaps.length ? oldOf(c, ad) : undefined;
+      return { id: c.id, ad: ad ?? old?.ad_id ?? null, swap: old?.id ?? null };
+    }).filter((l) => l.ad);
     if (links.length)
-      await q(`update app.campaigns c set link = 'ad', ad_id = l.ad
-        from jsonb_to_recordset($1::text::jsonb) as l(id uuid, ad uuid) where c.id = l.id`, [JSON.stringify(links)]);
+      await q(`update app.campaigns c set link = 'ad', ad_id = l.ad, swap_id = l.swap
+        from jsonb_to_recordset($1::text::jsonb) as l(id uuid, ad uuid, swap uuid) where c.id = l.id`, [JSON.stringify(links)]);
   }
   // حملة مربوطة اختفت من الشيت، وظهرت مكانها على نفس الإعلان واحدة بادئة بنفس أرقامها أو أكتر: دي هي بس اسمها اتغير.
   // الحملة الجديدة فعلًا بتبدأ من أرقام صغيرة، فصرفها بيتجمع عادي.
   await q(`delete from app.campaigns o using app.campaigns n
-    where o.link = 'ad' and n.link = 'ad' and o.ad_id = n.ad_id and o.ad_account_id = n.ad_account_id and o.id <> n.id
+    where o.link = 'ad' and n.link = 'ad' and o.ad_id = n.ad_id and o.ad_account_id = n.ad_account_id and o.id <> n.id and o.swap_id is null and n.swap_id is null
       and not o.running and n.created_at > o.updated_at and o.result_type is not distinct from n.result_type
       and o.impressions > 0 and n.first_spend >= o.spend and n.first_impressions >= o.impressions`);
+  await q(`update app.ad_swaps w set spend = s.spend
+    from (select swap_id, sum(spend) as spend from app.campaigns where link = 'ad' and swap_id is not null group by swap_id) s
+    where w.id = s.swap_id and s.spend > w.spend`);
+  // صرف الإعلان = الحملة الحالية + كل اللي اتبدلوا قبلها
   await q(`update app.ads a set spend = s.spend
-    from (select ad_id, sum(spend) as spend, max(updated_at) as at from app.campaigns where link = 'ad' group by ad_id) s
+    from (select ad_id, sum(spend) as spend, max(at) as at from (
+        select ad_id, spend, updated_at as at from app.campaigns where link = 'ad' and swap_id is null
+        union all select ad_id, spend, at from app.ad_swaps) x group by ad_id) s
     where a.id = s.ad_id and a.spend is distinct from s.spend
       -- الصرف اللي اتكتب من اسكرين السحب ميرجعش لرقم شيت أقدم
       and (a.completed_at is null or a.spend is null or s.at > a.completed_at)`);
@@ -33,7 +51,7 @@ export async function autolink(q: Q) {
   return open.length;
 }
 
-type Old = { id: string; key: string; name: string; meta_id: string | null; running: boolean; spend: number; link: string | null; recent: boolean };
+type Old = { id: string; key: string; name: string; meta_id: string | null; running: boolean; spend: number; link: string | null; swap_id: string | null; recent: boolean };
 
 /** لو حد زوّد أو صلّح رقم في اسم الحملة على ميتا، نفضل عارفين إنها هي هي */
 async function followRenames(q: Q, sheet: Sheet, accountId: string, old: Map<string, Old>) {
@@ -43,7 +61,7 @@ async function followRenames(q: Q, sheet: Sheet, accountId: string, old: Map<str
     let was = r.meta_id ? gone.find((c) => c.meta_id === r.meta_id) : undefined;
     if (!was) {
       const b = base(r.name);
-      const c = gone.filter((g) => b && g.running && base(g.name) === b && r.spend >= g.spend - 1 && !(g.meta_id && r.meta_id));
+      const c = gone.filter((g) => b && g.running && !g.swap_id && base(g.name) === b && r.spend >= g.spend - 1 && !(g.meta_id && r.meta_id));
       if (c.length === 1 && fresh.filter((f) => base(f.name) === b).length === 1) was = c[0];
     }
     if (!was) continue;
@@ -57,7 +75,7 @@ async function followRenames(q: Q, sheet: Sheet, accountId: string, old: Map<str
 export async function ingest(q: Q, sheet: Sheet, accountId: string, source: 'site' | 'claude', by: string | null) {
   // رفعتين مع بعض على نفس الحساب يستنوا بعض
   await q('select id from app.ad_accounts where id = $1 for update', [accountId]);
-  const old = new Map((await q<Old>(`select id, key, name, meta_id, running, spend::float8 as spend, link,
+  const old = new Map((await q<Old>(`select id, key, name, meta_id, running, spend::float8 as spend, link, swap_id,
       updated_at > now() - interval '3 days' as recent from app.campaigns where ad_account_id = $1`, [accountId])).map((c) => [c.key, c]));
   await followRenames(q, sheet, accountId, old);
   const seen = sheet.rows.filter((r) => old.has(r.key));

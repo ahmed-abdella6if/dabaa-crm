@@ -10,12 +10,13 @@ export async function GET(req: Request) {
     const rows = await asMember(me.id, (q) => q<{ id: string; kind: string; day: string; label: string; path: string }>(`select f.id, f.kind, to_char(f.created_at at time zone 'Africa/Cairo','YYYY-MM-DD') as day,
       case when f.kind='private' then coalesce((select 'برايفت ' || name from app.private_entries p where p.id=f.private_entry_id),'برايفت') else (select number || ' ' || name from app.ads a where a.id=f.ad_id) end as label, f.path
       from app.files f where to_char(f.created_at at time zone 'Africa/Cairo','YYYY-MM')=$1 order by f.created_at`, [month]));
-    const T: Record<string, string> = { activation: 'التفعيل', transfer: 'التحويل', withdrawal: 'السحب', private: '' };
+    const T: Record<string, string> = { activation: 'التفعيل', transfer: 'التحويل', withdrawal: 'السحب', swap: 'وقف القديم', private: '' };
     return Response.json(rows.map((r, i) => ({ id: r.id, name: `${r.day} ${r.label} ${T[r.kind]} ${i + 1}`.replace(/[\\/:*?"<>|\r\n]+/g, '-').replace(/\s+/g, ' ') + '.' + r.path.split('.').pop() })));
   }
   const sheets: [string, string][] = [
     ['الإعلانات', `select number as "التفعيلة", name as "الحملة", client_phone as "التليفون", case client_type when 'new' then 'جديد' else 'قديم' end as "العميل", start_date::text as "بدأ", days as "أيام",
-      case status when 'active' then 'نشط' when 'waiting' then 'منتظر السحب' else 'خالص' end as "الحالة", transferred as "محول", net as "الصافي", spend as "صرف", profit as "المكسب", account_name as "الحساب", created_by_name as "الموظف", caption as "الكابشن" from app.ads_v order by number`],
+      case status when 'active' then 'نشط' when 'waiting' then 'منتظر السحب' else 'خالص' end as "الحالة", transferred as "محول", net as "الصافي", spend as "صرف", profit as "المكسب", account_name as "الحساب", created_by_name as "الموظف", caption as "الكابشن", post_url as "اللينك" from app.ads_v order by number`],
+    ['إعلانات اتبدلت', `select v.number as "التفعيلة", (s.at at time zone 'Africa/Cairo')::date::text as "اتبدّل يوم", s.name as "الإعلان القديم", s.spend::float8 as "القديم صرف", v.name as "الإعلان دلوقتي", s.post_url as "لينك القديم" from app.ad_swaps s join app.ads_v v on v.id=s.ad_id order by s.at`],
     ['إعلاناتنا', 'select date::text as "التاريخ", name as "الاسم", spend::float8 as "صرف" from app.our_ads order by date'],
     ['الالتزامات', 'select date::text as "التاريخ", name as "الاسم", amount::float8 as "المبلغ" from app.obligations order by date'],
     ['تحويش', 'select date::text as "التاريخ", person as "مين", amount::float8 as "المبلغ" from app.savings order by date'],
