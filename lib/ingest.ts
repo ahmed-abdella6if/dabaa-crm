@@ -92,13 +92,16 @@ export async function ingest(q: Q, sheet: Sheet, accountId: string, source: 'sit
   }, 0);
 
   await q(`insert into app.campaigns as c (ad_account_id, key, name, running, spend, results, result_type, reach, impressions,
-      phone, meta_id, first_spend, first_impressions)
-    select $1::uuid, r.key, r.name, r.running, r.spend, r.results, r.result_type, r.reach, r.impressions, r.phone, r.meta_id, r.spend, r.impressions
+      phone, meta_id, first_spend, first_impressions, budget, budget_type, starts_on, ends_on)
+    select $1::uuid, r.key, r.name, r.running, r.spend, r.results, r.result_type, r.reach, r.impressions, r.phone, r.meta_id, r.spend, r.impressions,
+      r.budget, r.budget_type, r.starts_on, r.ends_on
     from jsonb_to_recordset($2::text::jsonb) as r(key text, name text, running boolean, spend numeric, results numeric,
-      result_type text, reach bigint, impressions bigint, phone text, meta_id text)
+      result_type text, reach bigint, impressions bigint, phone text, meta_id text,
+      budget numeric, budget_type text, starts_on date, ends_on date)
     on conflict (ad_account_id, key) do update set name = excluded.name, running = excluded.running,
       prev_spend = c.spend, prev_at = c.updated_at, spend = excluded.spend, results = excluded.results,
       result_type = excluded.result_type, reach = excluded.reach, impressions = excluded.impressions, updated_at = now(),
+      budget = excluded.budget, budget_type = excluded.budget_type, starts_on = excluded.starts_on, ends_on = excluded.ends_on,
       meta_id = excluded.meta_id, phone = excluded.phone,
       -- لو الرقم اتغير في ميتا نفسها، التصليح القديم ملوش لازمة
       phone_fix = case when c.phone is distinct from excluded.phone then null else c.phone_fix end`,

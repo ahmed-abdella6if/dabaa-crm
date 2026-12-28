@@ -42,7 +42,7 @@ test('شيت عربي، وحملتين بنفس الاسم، وسطر الإجم
   const s = parseCsv('\uFEFFاسم الحملة,توصيل الحملة,النتائج,مؤشر النتيجة,الوصول,مرات الظهور,المبلغ الذي تم إنفاقه (EGP),نهاية إعداد التقارير\n' +
     ',,9,,,,999,2026-12-27\n"أ",active,3,messaging,10,20,"1,000.50",2026-12-27\n"أ",inactive,7,purchase,5,5,100,2026-12-27\n');
   assert.equal(s.rows.length, 1);
-  assert.deepEqual({ ...s.rows[0], key: 0 }, { key: 0, name: 'أ', meta_id: null, running: true, spend: 1100.5, results: 3, result_type: 'messages', reach: 15, impressions: 25 });
+  assert.deepEqual({ ...s.rows[0], key: 0 }, { key: 0, name: 'أ', meta_id: null, running: true, spend: 1100.5, results: 3, result_type: 'messages', reach: 15, impressions: 25, budget: null, budget_type: null, starts_on: null, ends_on: null });
   assert.equal(s.dataUntil, '2026-12-27');
   assert.throws(() => parseCsv('a,b\n1,2'), /عمود/);
 });
@@ -62,6 +62,8 @@ test('شكل ملف Ads Manager الحقيقي: كابشن بعلامات مخف
     '2026-10-17,2026-12-27,"[24/12/2026] Promoting X",active,"7-day click",867,actions:like,0.53,,,,150,Daily,463.14,8562,4930,2026-12-28,,\n');
   assert.deepEqual(s.rows.map((r) => [r.spend, r.results, r.result_type, r.reach, r.impressions]),
     [[286.38, 207, 'messages', 7904, 9748], [174.63, 83, 'visits', 2124, 2490], [463.14, 867, 'likes', 4930, 8562]]);
+  assert.deepEqual(s.rows.map((r) => [r.budget, r.budget_type, r.starts_on, r.ends_on]),
+    [[200, 'daily', null, '2026-12-30'], [187.5, 'daily', null, '2026-12-30'], [150, 'daily', null, '2026-12-28']]);
   assert.equal(m(s.rows[0].name, [ad({ caption: 'استنى بس… شوفت الجاكت ده؟ 😍🔥' })]), '1');
   assert.equal(m(s.rows[1].name, [ad({ caption: 'Zip-Up Hoodie 💙\nThe perfect blend of warmth and style' })]), '1');
   assert.equal(m(s.rows[2].name, [ad({ number: 24 })]), null);
@@ -77,4 +79,14 @@ test('الرقم من اسم الحملة، ومن غير تخمين لو غلط
   assert.equal(withoutPhone('Demo shop 0104444444'), 'Demo shop');
   for (const n of ['تجربة 01012345678', 'تجربة 0101234567', 'تجربة - 010 1234 567', 'تجربة']) assert.equal(nameBase(n), nameBase('تجربة'), n);
   assert.notEqual(nameBase('demo 1'), nameBase('demo 2'));
+});
+
+test('الميزانية والتواريخ: اللي مش مكتوب بوضوح مبيتخمنش', () => {
+  const s = parseCsv('Reporting starts,Campaign name,Campaign delivery,Amount spent (EGP),Campaign budget,Campaign budget type,Ad set budget,Ad set budget type,Starts,Ends\n' +
+    ['a,active,1,Using ad set budget,0,Using ad set budget,0,,Ongoing', 'b,active,1,"1,500",Lifetime,Using campaign budget,0,2026-12-20,2026-12-25', 'c,active,1,,,300,,,',
+      'd,active,1,,,100,Daily,2026-12-20,2026-12-25', 'd,active,1,,,50,Daily,2026-12-18,2026-12-28', 'd,inactive,1,,,999,Daily,2026-01-01,2026-02-01',
+      'e,active,1,,,100,Daily,,', 'e,active,1,,,Using ad set budget,0,,'].map((r) => '2026-10-17,' + r).join('\n'));
+  assert.deepEqual(s.rows.map((r) => [r.name, r.budget, r.budget_type, r.starts_on, r.ends_on]), [
+    ['a', null, null, null, null], ['b', 1500, 'lifetime', '2026-12-20', '2026-12-25'], ['c', null, null, null, null],
+    ['d', 150, 'daily', '2026-12-18', '2026-12-28'], ['e', null, null, null, null]]);
 });

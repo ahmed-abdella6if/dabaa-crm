@@ -359,3 +359,27 @@ test('العميل يشوف الشغال وكل اللي فات من غير حد
   assert.equal(b.total, 880);
   assert.ok(!/transferred|net|profit/.test(JSON.stringify(b)));
 });
+
+test('العميل يشوف ميزانية الحملة من الشيت، وبدأ وهينتهي إمتى', async () => {
+  const phone = '01055555503', loose = '01055555504';
+  const [a2] = await sys((q) => q<{ id: string }>(`insert into app.ad_accounts (name) values ('budget') returning id`));
+  const up = (rows: string[]) => sys((q) => ingest(q, parseCsv('Campaign name,Campaign delivery,Amount spent (EGP),Ad set budget,Ad set budget type,Ends\n' + rows.join('\n')), a2.id, 'site', null));
+  const reg = await addAd(mona, 'مطعم الميزانية', 1300, 1000, { phone, start: '2099-01-28', days: 5 });
+  await sys((q) => q('update app.ads set ad_account_id = $2 where id = $1', [reg.id, a2.id]));
+  const seen = async (p: string) => (await sys((q) => clientBoard(q, p))).ads.map((a) => [a.budget, a.budget_type, a.starts, a.ends]);
+  assert.deepEqual(await seen(phone), [[null, null, '2099-01-28', '2099-02-02']]);
+  await up([`مطعم ${phone},active,10,187.5,Daily,2099-02-09`, `حر ${loose},active,10,Using ad set budget,0,Ongoing`]);
+  assert.deepEqual(await seen(phone), [[187.5, 'daily', '2099-01-28', '2099-02-02']]);
+  assert.deepEqual(await seen(loose), [[null, null, null, null]]);
+  // الميزانية اتغيرت، والحملة التانية بقى ليها ميزانية ونهاية
+  await up([`مطعم ${phone},active,20,300,Daily,2099-02-09`, `حر ${loose},active,20,900,Lifetime,2099-03-01`]);
+  assert.deepEqual(await seen(phone), [[300, 'daily', '2099-01-28', '2099-02-02']]);
+  assert.deepEqual(await seen(loose), [[900, 'lifetime', null, '2099-03-01']]);
+  // حملتين لنفس الإعلان: واحدة ميزانيتها مش معروفة يبقى المجموع مش معروف
+  await up([`مطعم ${phone},active,20,300,Daily,`, `مطعم تاني ${phone},active,20,100,Daily,`, `حر ${loose},active,20,900,Lifetime,2099-03-01`]);
+  assert.equal((await seen(phone))[0][0], 400);
+  await up([`مطعم ${phone},active,20,300,Daily,`, `مطعم تاني ${phone},active,20,Using ad set budget,0,`, `حر ${loose},active,20,900,Lifetime,2099-03-01`]);
+  assert.equal((await seen(phone))[0][0], null);
+  await sys((q) => q(`update app.ads set start_date = '2025-03-01', stopped_on = '2025-03-04' where id = $1`, [reg.id]));
+  assert.deepEqual((await sys((q) => clientBoard(q, phone))).past.map((p) => [p.day, p.ends]), [['2025-03-01', '2025-03-04']]);
+});

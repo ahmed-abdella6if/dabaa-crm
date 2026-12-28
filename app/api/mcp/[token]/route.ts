@@ -9,7 +9,7 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: {} }, annotations: { readOnlyHint: true } },
   { name: 'upload_ads_report',
     description: 'يحدّث أرقام الحملات في موقع Aldab3 من ملف Ads Manager (تبويب Campaigns، والمدة Maximum). ابعت محتوى الملف كله CSV زي ما هو، بكل الحملات ومن غير تعديل في الأسماء أو الأرقام. ' +
-      'لو الملف xlsx حوّله CSV. الأعمدة المطلوبة: Campaign name و Amount spent. ومعاهم لو موجودين: Campaign delivery, Results, Result indicator, Reach, Impressions, Reporting ends, Campaign ID. أي عمود تاني ممكن يتشال.',
+      'لو الملف xlsx حوّله CSV. الأعمدة المطلوبة: Campaign name و Amount spent. ومعاهم لو موجودين: Campaign delivery, Results, Result indicator, Reach, Impressions, Reporting ends, Campaign ID, Campaign budget, Campaign budget type, Ad set budget, Ad set budget type, Starts, Ends. أي عمود تاني ممكن يتشال.',
     inputSchema: { type: 'object', required: ['ad_account', 'csv'], properties: {
       ad_account: { type: 'string', description: 'اسم الحساب الإعلاني زي ما بيرجع من list_ad_accounts' },
       csv: { type: 'string', description: 'محتوى الملف CSV، أول سطر فيه أسماء الأعمدة' } } } },

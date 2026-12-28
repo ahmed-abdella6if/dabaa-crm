@@ -5,6 +5,7 @@ import { latinDigits, normalize } from './text.ts';
 export type CampaignRow = {
   key: string; name: string; meta_id: string | null; running: boolean; spend: number;
   results: number | null; result_type: string | null; reach: number | null; impressions: number | null;
+  budget: number | null; budget_type: 'daily' | 'lifetime' | null; starts_on: string | null; ends_on: string | null;
 };
 export type Sheet = { rows: CampaignRow[]; dataUntil: string | null };
 
@@ -19,6 +20,12 @@ const COLS: Record<string, string[]> = {
   results: ['results', 'النتائج'],
   reach: ['reach', 'الوصول'],
   impressions: ['impressions', 'مرات الظهور', 'مرات ظهور'],
+  budget: ['campaign budget', 'ميزانيه الحمله'],
+  budgetType: ['campaign budget type', 'نوع ميزانيه الحمله'],
+  setBudget: ['ad set budget', 'ميزانيه المجموعه الاعلانيه', 'ميزانيه مجموعه الاعلانات'],
+  setBudgetType: ['ad set budget type', 'نوع ميزانيه المجموعه الاعلانيه', 'نوع ميزانيه مجموعه الاعلانات'],
+  starts: ['starts', 'start date', 'تاريخ البدء', 'تاريخ البدايه', 'البدايه', 'يبدا', 'تبدا'],
+  ends: ['ends', 'end date', 'تاريخ الانتهاء', 'تاريخ النهايه', 'النهايه', 'ينتهي', 'تنتهي'],
   until: ['reporting ends', 'نهايه اعداد التقارير', 'نهايه التقرير', 'انتهاء اعداد التقارير', 'تاريخ انتهاء التقرير'],
 };
 
@@ -29,7 +36,7 @@ function findCols(header: unknown[]) {
     let i = -1;
     for (const n of names) if (i < 0) i = h.findIndex((x) => x === n);
     // "Amount spent (EGP)" وأخواتها
-    if (i < 0 && k !== 'name' && k !== 'id') for (const n of names) if (i < 0) i = h.findIndex((x) => x.startsWith(n + ' '));
+    if (i < 0 && k !== 'name' && k !== 'id') for (const n of names) if (i < 0) i = h.findIndex((x) => x.startsWith(n + ' ') && !x.startsWith(n + ' type'));
     out[k] = i;
   }
   return out;
@@ -48,6 +55,13 @@ const dateOf = (v: unknown): string | null => {
   const m = latinDigits(String(v ?? '')).match(/(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
   return m ? `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}` : null;
 };
+
+/** الميزانية من غير نوعها (في اليوم ولا كلها) ممكن تتفهم غلط، فمبناخدهاش */
+function budgetOf(amount: unknown, type: unknown): Pick<CampaignRow, 'budget' | 'budget_type'> | null {
+  const n = num(amount), t = normalize(String(type ?? ''));
+  const kind = /daily|يومي/.test(t) ? 'daily' : /lifetime|مدي الحياه|اجمالي/.test(t) ? 'lifetime' : null;
+  return n && n > 0 && kind ? { budget: n, budget_type: kind } : null;
+}
 
 export function resultType(raw: unknown): string | null {
   const s = String(raw ?? '').toLowerCase();
@@ -84,6 +98,8 @@ export function fromTable(table: unknown[][]): Sheet {
       running: !state || /^(active|recently|learning|in_?process|نشط)/i.test(state),
       results: num(get('results')), result_type: resultType(get('resultType')),
       reach: num(get('reach')), impressions: num(get('impressions')),
+      ...(budgetOf(get('budget'), get('budgetType')) ?? budgetOf(get('setBudget'), get('setBudgetType')) ?? { budget: null, budget_type: null }),
+      starts_on: dateOf(get('starts')), ends_on: dateOf(get('ends')),
     };
     const old = byKey.get(key);
     if (!old) { byKey.set(key, { ...row, top: spend }); continue; }
@@ -91,6 +107,15 @@ export function fromTable(table: unknown[][]): Sheet {
     const add = (a: number | null, b: number | null) => (a == null ? b : b == null ? a : a + b);
     if (old.result_type === row.result_type) old.results = add(old.results, row.results);
     else if (spend > old.top) { old.results = row.results; old.result_type = row.result_type; }
+    // الميزانية والتواريخ من الشغالة. لو الاتنين زي بعض تتجمع، ولو واحدة مش معروفة يبقى المجموع مش معروف
+    if (row.running && !old.running) Object.assign(old, { budget: row.budget, budget_type: row.budget_type, starts_on: row.starts_on, ends_on: row.ends_on });
+    else if (row.running === old.running) {
+      const same = old.budget != null && row.budget != null && old.budget_type === row.budget_type;
+      old.budget = same ? old.budget! + row.budget! : null;
+      if (!same) old.budget_type = null;
+      old.starts_on = old.starts_on && row.starts_on ? (old.starts_on < row.starts_on ? old.starts_on : row.starts_on) : null;
+      old.ends_on = old.ends_on && row.ends_on ? (old.ends_on > row.ends_on ? old.ends_on : row.ends_on) : null;
+    }
     old.top = Math.max(old.top, spend);
     old.meta_id = null; // حملتين في سطر واحد
     old.spend += spend;

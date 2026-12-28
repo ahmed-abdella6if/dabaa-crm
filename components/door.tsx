@@ -94,7 +94,12 @@ function ClientCard({ a, phone, whatsapp }: { a: ClientAd; phone?: string; whats
       </div>
       <div className="stack-s"><h2>{a.name}</h2>{a.caption && <p className="muted small">{a.caption.slice(0, 160)}</p>}</div>
       <div className="total"><span>توتال صرف الإعلان</span>{a.spend == null ? <span className="small">هيظهر مع أول تحديث</span> : <b>{money(a.spend)} ج</b>}</div>
-      {a.swapped_on && <p className="muted small">ده الإعلان الجديد، بدأ يوم {dayLabel(a.swapped_on)}.{a.spend != null && ' الصرف محسوب مع الإعلان اللي قبله.'}</p>}
+      {(a.budget != null || a.starts || a.ends) && <dl className="when">
+        {a.budget != null && <div><dt>ميزانية الحملة</dt><dd>{money(a.budget)} ج {a.budget_type === 'daily' ? 'في اليوم' : 'للمدة كلها'}</dd></div>}
+        {a.starts && <div><dt>بدأ يوم</dt><dd>{fullDay(a.starts)}</dd></div>}
+        {a.ends && <div><dt>هينتهي يوم</dt><dd>{fullDay(a.ends)}</dd></div>}
+      </dl>}
+      {a.swapped_on && <p className="muted small">الإعلان ده نزل مكان اللي قبله يوم {dayLabel(a.swapped_on)}.{a.spend != null && ' الصرف محسوب مع الإعلان اللي قبله.'}</p>}
       {a.updated_at ? <>
         <p><span className="results">{money(a.results ?? 0)}</span> <b>{RESULT[a.result_type ?? 'other']}</b></p>
         <dl className="figs" style={{ gridTemplateColumns: 'repeat(2,1fr)' }}>
@@ -115,7 +120,7 @@ function History({ past, total, count }: { past: PastAd[]; total: number; count:
     <section className="card stack"><div><h2 style={{ margin: 0 }}>إعلاناتك اللي فاتت</h2><p className="muted small">عملت معانا {count === 1 ? 'إعلان واحد' : count === 2 ? 'إعلانين' : `${count} ${count <= 10 ? 'إعلانات' : 'إعلان'}`}، وصرفوا كلهم {money(total)} ج.</p></div>
       <div className="list">{past.map((p, i) => <div key={i} className="stack-s">
         <div className="row between"><b style={{ overflowWrap: 'anywhere' }}>{p.name}</b><b style={{ whiteSpace: 'nowrap' }}>{p.spend == null ? '—' : `${money(p.spend)} ج`}</b></div>
-        <p className="muted small">{p.kind === 'ad' ? 'بدأ' : p.kind === 'swap' ? 'اتبدّل' : 'آخر تحديث'} {fullDay(p.day)}{p.results != null && <> · {money(p.results)} {RESULT[p.result_type ?? 'other'] ?? RESULT.other}</>}{p.kind === 'swap' && ' · صرفه محسوب مع الإعلان اللي بعده'}</p>
+        <p className="muted small">{p.kind === 'ad' ? 'بدأ' : p.kind === 'swap' ? 'اتبدّل' : 'آخر تحديث'} {fullDay(p.day)}{p.ends && ` وخلص ${fullDay(p.ends)}`}{p.results != null && <> · {money(p.results)} {RESULT[p.result_type ?? 'other'] ?? RESULT.other}</>}{p.kind === 'swap' && ' · صرفه محسوب مع الإعلان اللي بعده'}</p>
       </div>)}</div></section>
   );
 }
