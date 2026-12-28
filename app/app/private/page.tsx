@@ -1,0 +1,23 @@
+import type { SP } from '@/components/bits';
+import { EntryPage, sum } from '@/components/entry-page';
+import { View } from '@/components/shots';
+import { LinkSelect } from '@/components/spend';
+import { requireAdmin } from '@/lib/auth';
+import { adOptions, type Entry } from '@/lib/data';
+import type { Q } from '@/lib/db';
+import { money } from '@/lib/text';
+
+export default async function Page({ searchParams }: { searchParams: SP }) {
+  const me = await requireAdmin(), net = me.private_kind === 'net';
+  const shot = (e: Entry) => e.shot && <div style={{ width: 52 }}><View id={e.shot} label="" /></div>;
+  const base = { kind: 'private' as const, path: '/app/private', title: `${me.name} برايفت`, note: 'محدش بيشوف الصفحة دي غيرك، ومش داخلة في حسابات الشركة.', sp: searchParams, empty: 'لسه مفيش شغل برايفت في المدة دي.', shot: 'اسكرين التحويل',
+    extra: async (q: Q) => ({ ads: await adOptions(q), c: await q<{ id: string; name: string; spend: number }>(`select id, name, spend::float8 as spend from app.campaigns where link='private' and running order by spend desc`) }),
+    side: (_: Entry[], x: { ads: { id: string; label: string }[]; c: { id: string; name: string; spend: number }[] }) => <div className="stack"><h2>حملاتي على حسابات الشركة</h2>{x.c.length ? x.c.map((c) => <div key={c.id} className="stack-s"><p className="row between"><span className="small">{c.name}</span><b>{money(c.spend)}</b></p><LinkSelect id={c.id} name={c.name} ads={x.ads} value="private" /></div>)
+      : <p className="muted small">الحملة اللي تعلّم عليها برايفت في نتائج الصرف بتظهر هنا، وبتختفي من عند شريكك.</p>}</div> };
+  return net
+    ? <EntryPage {...base} add="ضيف إعلان" fields={() => [{ name: 'name', label: 'اسم الإعلان', required: true }, { name: 'net', label: 'الصافي', money: true, required: true }]}
+        stats={(r) => [['عدد الإعلانات', String(r.length)], ['توتال الصافي', money(sum(r, 'net'))]]} line={(e) => <>{shot(e)}<b>{money(e.net)}</b></>} />
+    : <EntryPage {...base} add="ضيف عميل" fields={() => [{ name: 'name', label: 'العميل', required: true }, { name: 'transferred', label: 'حول كام', money: true }, { name: 'spent', label: 'إعلانه صرف كام', money: true }]}
+        stats={(r) => [['العملاء حولوا', money(sum(r, 'transferred'))], ['الإعلانات صرفت', money(sum(r, 'spent'))], ['الباقي', money(sum(r, 'transferred') - sum(r, 'spent'))]]}
+        line={(e) => <>{shot(e)}<div className="small muted" style={{ textAlign: 'end' }}>حول {money(e.transferred)} · صرف {money(e.spent)}<br /><b style={{ color: 'var(--ink)' }}>الباقي {money((e.transferred ?? 0) - (e.spent ?? 0))}</b></div></>} />;
+}

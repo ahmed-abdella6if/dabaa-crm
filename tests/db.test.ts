@@ -1,0 +1,231 @@
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { asMember, asSystem, migrate, openLocal, openRemote, type Backend, type Q } from '../lib/db.ts';
+import { ingest } from '../lib/ingest.ts';
+import { parseCsv } from '../lib/sheet.ts';
+
+let db: Backend, dab3: string, khaled: string, mona: string, mido: string, acc: string;
+const as = <T>(id: string, fn: (q: Q) => Promise<T>) => asMember(id, fn, db);
+const sys = <T>(fn: (q: Q) => Promise<T>) => asSystem(fn, db);
+const denied = (p: Promise<unknown>) => assert.rejects(p, /permission denied|row-level security/);
+
+const addAd = (who: string, name: string, t: number | null, net: number, extra: Record<string, any> = {}) =>
+  as(who, async (q) => (await q<{ id: string; number: number }>(
+    `insert into app.ads (name, client_type, transferred, net, days, caption, client_phone, start_date, ad_account_id)
+     values ($1,'new',$2,$3,$4,$5,$6,coalesce($7::date, app.today()),$8) returning id, number`,
+    [name, t, net, extra.days ?? 5, extra.caption ?? null, extra.phone ?? null, extra.start ?? null, acc]))[0]);
+const ad = (id: string) => sys(async (q) => (await q<any>('select * from app.ads_v where id = $1', [id]))[0]);
+
+before(async () => {
+  // TEST_DATABASE_URL: نفس الاختبارات من خلال اتصال Postgres عادي زي Supabase (داتابيز فاضية بس)
+  const url = process.env.TEST_DATABASE_URL;
+  db = url ? await openRemote(url) : await openLocal();
+  if (url) await migrate(db);
+  await sys(async (q) => {
+    const a = (n: string, k: string) => q<{ id: string }>(
+      `insert into app.members (role,name,email,password_hash,private_kind) values ('admin',$1,$1||'@x','h',$2) returning id`, [n, k]);
+    dab3 = (await a('dab3', 'net'))[0].id;
+    khaled = (await a('khaled', 'balance'))[0].id;
+    acc = (await q<{ id: string }>(`insert into app.ad_accounts (name) values ('A') returning id`))[0].id;
+  });
+  const s = (n: string, p: string) => as(khaled, async (q) => (await q<{ id: string }>(
+    `insert into app.members (role,name,slug,phone) values ('staff',$1,$1,$2) returning id`, [n, p]))[0].id);
+  mona = await s('mona', '01000000001');
+  mido = await s('mido', '01000000002');
+});
+after(() => db.close());
+
+test('الموظف يشوف إعلاناته بس، والشريكين يشوفوا الكل', async () => {
+  const a = await addAd(mona, 'mona ad', 1300, 1000);
+  const seen = (id: string) => as(id, async (q) => (await q<any>('select id from app.ads_v')).some((r) => r.id === a.id));
+  assert.deepEqual([await seen(mona), await seen(mido), await seen(dab3), await seen(khaled)], [true, false, true, true]);
+  assert.equal((await as(mido, (q) => q('update app.ads set net = 1 where id = $1 returning id', [a.id]))).length, 0);
+  await as(khaled, (q) => q(`update app.members set sees_all = true where id = $1`, [mido]));
+  assert.equal(await seen(mido), true);
+  assert.equal((await as(mido, (q) => q('update app.ads set net = 1 where id = $1 returning id', [a.id]))).length, 0);
+  await as(khaled, (q) => q(`update app.members set sees_all = false where id = $1`, [mido]));
+});
+
+test('البرايفت لصاحبه بس، حتى الشريك لأ', async () => {
+  const [p] = await as(dab3, (q) => q<any>(`insert into app.private_entries (name, net) values ('سر', 500) returning id`));
+  await as(dab3, (q) => q(`insert into app.files (kind, private_entry_id, owner_id, path, mime) values ('private',$1,$2,'p1','image/webp')`, [p.id, dab3]));
+  for (const who of [khaled, mona]) {
+    assert.equal((await as(who, (q) => q('select 1 from app.private_entries'))).length, 0);
+    assert.equal((await as(who, (q) => q(`select 1 from app.files where kind = 'private'`))).length, 0);
+    assert.equal((await as(who, (q) => q('delete from app.private_entries returning id'))).length, 0);
+  }
+  await denied(as(khaled, (q) => q(`insert into app.private_entries (owner_id, name) values ($1,'x')`, [dab3])));
+  assert.equal((await as(dab3, (q) => q('select 1 from app.private_entries'))).length, 1);
+});
+
+test('الشريك ميقدرش يغير حساب شريكه ولا يقرا الباسورد', async () => {
+  assert.equal((await as(khaled, (q) => q(`update app.members set name = 'x' where id = $1 returning id`, [dab3]))).length, 0);
+  await denied(as(khaled, (q) => q('select password_hash from app.members')));
+  await denied(as(khaled, (q) => q('select * from app.sessions')));
+  await denied(as(khaled, (q) => q('select * from app.claude_tokens')));
+  await denied(as(khaled, (q) => q(`insert into app.members (role,name,slug,phone) values ('admin','z','zz','01')`)));
+  await denied(as(mona, (q) => q(`insert into app.members (role,name,slug,phone) values ('staff','z','zz','01')`)));
+});
+
+test('الموظف ميشوفش صفحات الإدارة، والموقوف ميشوفش حاجة', async () => {
+  await as(dab3, async (q) => {
+    await q(`insert into app.obligations (name, category, amount) values ('r','rent',100)`);
+    await q(`insert into app.savings (person, amount) values ('ضبع',100)`);
+    await q(`insert into app.our_ads (name, spend) values ('o',100)`);
+  });
+  for (const t of ['obligations', 'savings', 'our_ads', 'campaigns', 'sheet_uploads'])
+    assert.equal((await as(mona, (q) => q(`select 1 from app.${t}`))).length, 0, t);
+  await addAd(mido, 'mido ad', 100, 50);
+  await as(dab3, (q) => q('update app.members set active = false where id = $1', [mido]));
+  assert.equal((await as(mido, (q) => q('select 1 from app.ads_v'))).length, 0);
+  await denied(addAd(mido, 'no', 100, 50));
+  await as(dab3, (q) => q('update app.members set active = true where id = $1', [mido]));
+});
+
+test('مثال الملف: 1300 وصافي 1000 وصرف 1040 مكسبه 260، والمحولش من غير مكسب', async () => {
+  const a = await addAd(mona, 'cafe', 1300, 1000), b = await addAd(mona, 'gym', null, 1000);
+  await sys((q) => q('update app.ads set spend = 1040 where id = $1', [a.id]));
+  assert.equal((await ad(a.id)).profit, 260);
+  assert.equal((await ad(b.id)).profit, null);
+});
+
+test('الحالة بتتغير لوحدها', async () => {
+  const st = async (sql: string) => sys(async (q) => (await q<{ d: string }>(`select (app.today() ${sql})::text as d`))[0].d);
+  const a = await addAd(mona, 's1', 10, 5, { days: 5 });
+  assert.deepEqual([(await ad(a.id)).status, (await ad(a.id)).remaining], ['active', 5]);
+  const b = await addAd(mona, 's2', 10, 5, { days: 5, start: await st('- 4') });
+  assert.deepEqual([(await ad(b.id)).status, (await ad(b.id)).remaining], ['active', 1]);
+  const c = await addAd(mona, 's3', 10, 5, { days: 5, start: await st('- 5') });
+  assert.equal((await ad(c.id)).status, 'waiting');
+  await as(mona, (q) => q('update app.ads set stopped_on = app.today() where id = $1', [a.id]));
+  assert.equal((await ad(a.id)).status, 'waiting');
+});
+
+test('المراجعة بتتشال لو المحول أو الصافي اتغير بس، وكل واحد يعلّم لنفسه', async () => {
+  const a = await addAd(mona, 'rev', 130, 100);
+  const n = () => sys(async (q) => (await q('select 1 from app.ad_reviews where ad_id = $1', [a.id])).length);
+  for (const w of [dab3, khaled]) await as(w, (q) => q('insert into app.ad_reviews (ad_id) values ($1)', [a.id]));
+  assert.equal((await as(dab3, (q) => q('delete from app.ad_reviews where ad_id = $1 returning 1', [a.id]))).length, 1);
+  await as(dab3, (q) => q('insert into app.ad_reviews (ad_id) values ($1)', [a.id]));
+  await as(mona, (q) => q(`update app.ads set caption = 'x' where id = $1`, [a.id]));
+  assert.equal(await n(), 2);
+  await as(mona, (q) => q('update app.ads set net = 90 where id = $1', [a.id]));
+  assert.equal(await n(), 0);
+  await denied(as(mona, (q) => q('insert into app.ad_reviews (ad_id) values ($1)', [a.id])));
+});
+
+test('المسح للأدمن بس والصورة بتفضل', async () => {
+  const a = await addAd(mona, 'del', 130, 100);
+  await as(mona, (q) => q(`insert into app.files (kind, ad_id, path, mime) values ('activation',$1,'f-del','image/webp')`, [a.id]));
+  await denied(as(mona, (q) => q('update app.ads set deleted_at = now() where id = $1', [a.id])));
+  await denied(as(mona, (q) => q('delete from app.files')));
+  assert.equal((await as(khaled, (q) => q('update app.ads set deleted_at = now() where id = $1 returning id', [a.id]))).length, 1);
+  assert.equal(await ad(a.id), undefined);
+  assert.equal((await sys((q) => q(`select 1 from app.files where path = 'f-del'`))).length, 1);
+});
+
+const head = 'Reporting starts,Reporting ends,Campaign name,Campaign delivery,Results,Result indicator,Reach,Impressions,Amount spent (EGP)\n';
+const row = (n: string, spend: number, res = 5, type = 'actions:onsite_conversion.messaging_conversation_started_7d') =>
+  `2026-12-01,2026-12-27,"${n.replaceAll('"', '""')}",active,${res},${type},100,200,${spend}\n`;
+
+test('الشيت: ربط، تحديث صرف، رفض شيت ناقص، وبرايفت مخفي', async () => {
+  const cap = 'قهوتك الصبح علينا، وعرض الفطار لحد الساعة 12 كل يوم';
+  const a = await addAd(mona, 'كافيه جديد', 1300, 1000, { caption: cap });
+  const b = await addAd(mona, 'جيم', 1300, 1000, { phone: '01012345678' });
+  const c = await addAd(mona, 'مطعم', 1300, 1000);
+  const up = (csv: string) => sys((q) => ingest(q, parseCsv(head + csv), acc, 'claude', null));
+  const r = await up(row('Post: "قهوتك الصبح علينا، وعرض الفطار…"', 500) + row('gym +20 101 234 5678', 420) + row(`${c.number} مطعم`, 1040) + row('غريبة', 330));
+  assert.deepEqual([r.matched, r.unmatched, r.to_close], [3, 1, 1]);
+  assert.deepEqual([(await ad(a.id)).spend, (await ad(b.id)).spend, (await ad(c.id)).spend], [500, 420, 1040]);
+  assert.equal((await ad(c.id)).profit, 260);
+
+  await assert.rejects(up(row('Post: "قهوتك الصبح علينا، وعرض الفطار…"', 20) + row('gym +20 101 234 5678', 10)), /Maximum/);
+  assert.equal((await ad(a.id)).spend, 500);
+
+  await up(row('gym +20 101 234 5678', 600));
+  assert.equal((await ad(b.id)).spend, 600);
+  const [u] = await sys((q) => q<any>('select spent_since::float8 as s from app.sheet_uploads order by at desc limit 1'));
+  assert.equal(u.s, 180);
+
+  await as(khaled, (q) => q(`update app.campaigns set link = 'private', private_owner = app.me() where name = 'غريبة'`));
+  const sees = (w: string) => as(w, async (q) => (await q(`select 1 from app.campaigns where name = 'غريبة'`)).length);
+  assert.deepEqual([await sees(khaled), await sees(dab3)], [1, 0]);
+});
+
+const newAcc = async (n: string) => (await sys((q) => q<{ id: string }>('insert into app.ad_accounts (name) values ($1) returning id', [n])))[0].id;
+const line = (n: string, spend: number, imp = spend * 10) => `2026-12-01,2026-12-27,"${n}",active,5,actions:like,${imp},${imp},${spend}\n`;
+const send = (a: string, csv: string) => sys((q) => ingest(q, parseCsv(head + csv), a, 'site', null));
+const camps = (a: string) => sys((q) => q<any>('select name, running, link, spend::float8 as spend, phone, phone_fix, private_owner from app.campaigns where ad_account_id = $1 order by name', [a]));
+
+test('تغيير اسم حملة مربوطة ميحسبش صرفها مرتين', async () => {
+  const a = await newAcc('ren');
+  const mk = async (n: string, phone: string | null) => (await as(mona, (q) => q<{ id: string }>(
+    `insert into app.ads (name, client_type, transferred, net, days, client_phone, ad_account_id) values ($1,'new',1300,1000,5,$2,$3) returning id`, [n, phone, a])))[0].id;
+  const one = await mk('سلمى', null), two = await mk('شيلان', '01099999999');
+  await send(a, line('سلمى', 200) + line('شيلان', 300) + line('ثابتة', 50));
+  // زوّد الرقم على الاسم، والتانية اسمها اتغير خالص بس عليها رقم نفس العميل
+  await send(a, line('سلمى 01088888888', 210) + line('اسم تاني 01099999999', 320) + line('ثابتة', 50));
+  assert.equal((await ad(one)).spend, 210);
+  assert.equal((await ad(two)).spend, 320);
+  assert.equal((await camps(a)).length, 3);
+});
+
+test('حملة جديدة لنفس العميل بعد القديمة: الصرف بيتجمع حتى لو عدّتها', async () => {
+  const a = await newAcc('new');
+  const [{ id }] = await as(mona, (q) => q<{ id: string }>(`insert into app.ads (name, client_type, net, days, client_phone, ad_account_id) values ('x','new',1000,5,'01077777777',$1) returning id`, [a]));
+  await send(a, line('الأولى 01077777777', 400) + line('ثابتة', 50));
+  await send(a, line('التانية 01077777777', 10) + line('ثابتة', 50));
+  assert.equal((await ad(id)).spend, 410);
+  await send(a, line('التانية 01077777777', 900) + line('ثابتة', 50));
+  assert.equal((await ad(id)).spend, 1300);
+});
+
+test('الحملة اللي اختفت من الشيت مبقتش شغالة، والشيت الغلط بيترفض', async () => {
+  const a = await newAcc('gone');
+  await send(a, line('أ', 100) + line('ب', 100) + line('ج', 100));
+  await send(a, line('أ', 110) + line('ب', 100));
+  assert.deepEqual((await camps(a)).map((c: any) => c.running), [true, true, false]);
+  await send(a, line('أ', 110) + line('ب', 100) + line('ج', 100));
+  await assert.rejects(send(a, line('حساب تاني', 10)), /الحساب الصح/);
+});
+
+test('تصليح الرقم من الموقع بيفضل مع كل شيت، لحد ما يتصلح في ميتا', async () => {
+  const a = await newAcc('fix');
+  await send(a, line('ديزني 0101234567', 100) + line('ثابتة', 1));
+  assert.equal((await camps(a)).find((c: any) => c.name.startsWith('ديزني')).phone, null);
+  await denied(as(khaled, (q) => q(`update app.campaigns set phone = '1' where ad_account_id = $1`, [a])));
+  const [c0] = (await as(mona, (q) => q<any>('select * from app.loose_campaigns()'))).filter((c) => c.name.startsWith('ديزني'));
+  assert.deepEqual(Object.keys(c0).sort(), ['account', 'fixed', 'id', 'name', 'phone']); // من غير صرف
+  const fix = (w: string, id: string, p: string) => as(w, async (q) => (await q<any>('select app.fix_campaign_phone($1, $2) as ok', [id, p]))[0].ok);
+  assert.equal(await fix(mona, c0.id, '01012345670'), true);
+  await assert.rejects(fix(mona, c0.id, 'abc'), /check constraint/);
+  await send(a, line('ديزني 0101234567', 120) + line('ثابتة', 1));
+  assert.equal((await camps(a)).find((c: any) => c.name.startsWith('ديزني')).phone_fix, '01012345670');
+  await send(a, line('ديزني 01012345671', 130) + line('ثابتة', 1));
+  const c = (await camps(a)).filter((x: any) => x.name.startsWith('ديزني'));
+  assert.deepEqual([c.length, c[0]?.phone ?? null, c[0]?.phone_fix ?? null], [1, '01012345671', null]);
+});
+
+test('حملة برايفت اسمها اتغير تفضل برايفت', async () => {
+  const a = await newAcc('priv');
+  await send(a, line('شغلي', 100) + line('ثابتة', 1));
+  await as(khaled, (q) => q(`update app.campaigns set link='private', private_owner=app.me() where name='شغلي'`));
+  await send(a, line('شغلي 01066666666', 110) + line('ثابتة', 1));
+  assert.equal((await as(dab3, (q) => q(`select 1 from app.campaigns where name like 'شغلي%'`))).length, 0);
+  assert.equal((await as(khaled, (q) => q(`select 1 from app.campaigns where name like 'شغلي%'`))).length, 1);
+});
+
+test('الموظف ميوصلش من الأرقام للبرايفت ولا المسجل، والموقوف ملوش صلاحية', async () => {
+  const a = await newAcc('staff');
+  await send(a, line('سر خالد', 100) + line('عادية', 1));
+  await as(khaled, (q) => q(`update app.campaigns set link='private', private_owner=app.me() where name='سر خالد'`));
+  const names = (w: string) => as(w, async (q) => (await q<any>('select name from app.loose_campaigns()')).map((c) => c.name));
+  assert.ok(!(await names(mona)).includes('سر خالد') && !(await names(dab3)).includes('سر خالد'));
+  assert.ok((await names(mona)).includes('عادية'));
+  const [s] = await sys((q) => q<any>(`select id from app.campaigns where name='سر خالد'`));
+  const fix = (w: string) => as(w, async (q) => (await q<any>(`select app.fix_campaign_phone($1, '01012345678') as ok`, [s.id]))[0].ok);
+  assert.equal(await fix(mona), false);
+  assert.equal((await as(mona, (q) => q('select 1 from app.campaigns'))).length, 0);
+  await as(dab3, (q) => q('update app.members set active=false where id=$1', [mido]));
+  assert.equal((await names(mido)).length, 0);
+});

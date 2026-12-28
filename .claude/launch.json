@@ -1,0 +1,1 @@
+{"version":"0.0.1","configurations":[{"name":"aldab3","runtimeExecutable":"npm","runtimeArgs":["run","dev"],"port":3210}]}

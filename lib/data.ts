@@ -1,0 +1,120 @@
+import type { Q } from './db.ts';
+
+export type Shot = { id: string; kind: string };
+export type Ad = {
+  id: string; number: number; name: string; client_phone: string | null; caption: string | null; client_type: 'new' | 'old';
+  transferred: number | null; net: number; spend: number | null; days: number; start_date: string; stopped_on: string | null;
+  ad_account_id: string | null; account_name: string | null; created_by: string; created_by_name: string;
+  status: 'active' | 'waiting' | 'done'; remaining: number; over: number; profit: number | null;
+  shots: Shot[]; reviews: string[];
+};
+
+const AD = `select v.id, v.number, v.name, v.client_phone, v.caption, v.client_type, v.transferred, v.net, v.spend, v.days,
+  v.start_date::text as start_date, v.stopped_on::text as stopped_on, v.ad_account_id, v.account_name, v.created_by, v.created_by_name,
+  v.status, v.remaining, v.over, v.profit,
+  coalesce((select json_agg(f) from (select distinct on (kind) id, kind from app.files where ad_id = v.id order by kind, created_at desc) f), '[]') as shots,
+  coalesce((select json_agg(member_id) from app.ad_reviews where ad_id = v.id), '[]') as reviews
+  from app.ads_v v`;
+
+/** $1 = شهر YYYY-MM أو null = من الأول */
+const inMonth = (col: string) => `($1::text is null or to_char(${col}, 'YYYY-MM') = $1)`;
+
+export async function listAds(q: Q, f: { month?: string | null; day?: string; status?: string; search?: string; id?: string }) {
+  const w: string[] = [], p: unknown[] = [];
+  const add = (sql: string, v: unknown) => { p.push(v); w.push(sql.replaceAll('?', `$${p.length}`)); };
+  if (f.id) add('v.id = ?', f.id);
+  if (f.month) add(`to_char(v.start_date, 'YYYY-MM') = ?`, f.month);
+  if (f.day) add('v.start_date = ?::date', f.day);
+  if (f.status) add('v.status = ?', f.status);
+  if (f.search) add(`(strpos(lower(v.name), lower(?)) > 0 or v.number::text = ltrim(?, '#') or strpos(v.client_phone, ?) > 0)`, f.search);
+  return q<Ad>(`${AD} ${w.length ? 'where ' + w.join(' and ') : ''} order by v.start_date desc, v.number desc limit 200`, p);
+}
+
+export async function counts(q: Q) {
+  const [r] = await q<{ active: number; waiting: number; unpaid: number; to_close: number; today: number; today_profit: number }>(`select
+    count(*) filter (where status='active')::int as active, count(*) filter (where status='waiting')::int as waiting,
+    count(*) filter (where status='active' and transferred is null)::int as unpaid,
+    count(*) filter (where start_date = app.today())::int as today,
+    coalesce(sum(profit) filter (where start_date = app.today()),0)::float8 as today_profit,
+    (select count(distinct c.ad_id)::int from app.campaigns c join app.ads a on a.id=c.ad_id where c.link='ad' and c.running and a.spend >= a.net) as to_close
+    from app.ads_v`);
+  return r;
+}
+
+export async function summary(q: Q, month: string | null) {
+  // اللي محولش مش بيدخل في الصافي ولا المكسب
+  const [a] = await q<{ count: number; transferred: number; net: number; over: number; profit: number;
+    new_count: number; new_transferred: number; new_profit: number; old_count: number; old_transferred: number; old_profit: number }>(`select
+    count(*)::int as count, coalesce(sum(transferred),0)::float8 as transferred,
+    coalesce(sum(net) filter (where transferred is not null),0)::float8 as net,
+    coalesce(sum(over) filter (where transferred is not null),0)::float8 as over, coalesce(sum(profit),0)::float8 as profit,
+    count(*) filter (where client_type='new')::int as new_count,
+    coalesce(sum(transferred) filter (where client_type='new'),0)::float8 as new_transferred,
+    coalesce(sum(profit) filter (where client_type='new'),0)::float8 as new_profit,
+    count(*) filter (where client_type='old')::int as old_count,
+    coalesce(sum(transferred) filter (where client_type='old'),0)::float8 as old_transferred,
+    coalesce(sum(profit) filter (where client_type='old'),0)::float8 as old_profit
+    from app.ads_v where ${inMonth('start_date')}`, [month]);
+  const [o] = await q<{ obligations: number; ours: number; savings: number }>(`select
+    (select coalesce(sum(amount),0)::float8 from app.obligations where ${inMonth('date')}) as obligations,
+    (select coalesce(sum(spend),0)::float8 from app.our_ads where ${inMonth('date')}) as ours,
+    (select coalesce(sum(amount),0)::float8 from app.savings where ${inMonth('date')}) as savings`, [month]);
+  const clear = a.profit - o.obligations - o.ours;
+  return { ...a, ...o, clear, left: clear - o.savings };
+}
+
+export const daily = (q: Q, month: string) => q<{ day: number; count: number; transferred: number; profit: number }>(`select
+  extract(day from start_date)::int as day, count(*)::int as count, coalesce(sum(transferred),0)::float8 as transferred,
+  coalesce(sum(profit),0)::float8 as profit from app.ads_v where to_char(start_date,'YYYY-MM')=$1 group by 1 order by 1`, [month]);
+
+export const byAccount = (q: Q, month: string | null) => q<{ name: string; count: number; transferred: number; profit: number; over: number }>(`select
+  coalesce(account_name,'من غير حساب') as name, count(*)::int as count, coalesce(sum(transferred),0)::float8 as transferred,
+  coalesce(sum(profit),0)::float8 as profit, coalesce(sum(over),0)::float8 as over
+  from app.ads_v where ${inMonth('start_date')} group by 1 order by 3 desc`, [month]);
+
+export const accounts = (q: Q) => q<{ id: string; name: string; active: boolean }>('select id, name, active from app.ad_accounts order by name');
+export const admins = (q: Q) => q<{ id: string; name: string }>(`select id, name from app.members where role='admin' and active order by created_at`);
+
+export type Entry = Record<string, any> & { id: string; name: string; date: string };
+export const entries = (q: Q, kind: 'ours' | 'obligations' | 'savings' | 'private', month: string | null) => q<Entry>({
+  ours: `select id, name, date::text as date, spend::float8 as amount, exists (select 1 from app.campaigns c where c.our_ad_id=t.id) as linked from app.our_ads t`,
+  obligations: `select id, name, date::text as date, amount::float8 as amount, category from app.obligations t`,
+  savings: `select id, person as name, date::text as date, amount::float8 as amount from app.savings t`,
+  private: `select id, name, date::text as date, net::float8 as net, transferred::float8 as transferred, spent::float8 as spent,
+    (select f.id from app.files f where f.private_entry_id=t.id order by created_at desc limit 1) as shot from app.private_entries t`,
+}[kind] + ` where ${inMonth('date')} order by date desc, created_at desc`, [month]);
+
+export type SpendAd = { id: string; name: string; number: number; account: string | null; net: number; spend: number | null; unpaid: boolean; running: boolean; hours_left: number | null };
+export async function spendBoard(q: Q) {
+  const ads = await q<SpendAd>(`select v.id, v.name, v.number, v.account_name as account, v.net, v.spend, v.transferred is null as unpaid,
+      coalesce(c.running, false) as running,
+      case when c.rate > 0 and v.spend < v.net then ((v.net - v.spend) / c.rate)::float8 end as hours_left
+    from app.ads_v v left join lateral (select bool_or(running) as running,
+      sum(case when running and prev_at is not null and updated_at > prev_at
+        then (spend - prev_spend) / (extract(epoch from updated_at - prev_at) / 3600) end)::float8 as rate
+      from app.campaigns where ad_id = v.id) c on true
+    where c.running or (v.status = 'active' and v.transferred is null)
+    order by v.spend / v.net desc nulls last`);
+  const close = ads.filter((a) => a.running && a.spend != null && a.spend >= a.net);
+  const near = ads.filter((a) => !close.includes(a) && a.spend != null && (a.spend >= a.net * 0.9 || (a.hours_left != null && a.hours_left <= 2)));
+  const unpaid = ads.filter((a) => a.unpaid && !close.includes(a) && !near.includes(a));
+  const loose = await q<Loose>(`select c.id, c.name, a.name as account, c.spend::float8 as spend,
+      coalesce(c.phone_fix, c.phone) as phone, c.phone_fix is not null as fixed
+    from app.campaigns c join app.ad_accounts a on a.id=c.ad_account_id where c.link is null and c.running order by c.spend desc limit 100`);
+  const uploads = await q<{ id: string; name: string; at: string | null; data_until: string | null; source: string | null; spent_since: number | null }>(`select a.id, a.name,
+    to_char(u.at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"') as at, u.data_until::text as data_until, u.source, u.spent_since::float8 as spent_since
+    from app.ad_accounts a left join lateral (select * from app.sheet_uploads where ad_account_id=a.id order by at desc limit 1) u on true
+    where a.active order by a.name`);
+  return { close, near, unpaid, loose, uploads, over: close.reduce((s, a) => s + a.spend! - a.net, 0),
+    since: uploads.reduce((s, u) => s + (u.spent_since ?? 0), 0) };
+}
+
+export type Loose = { id: string; name: string; account: string; spend: number; phone: string | null; fixed: boolean };
+/** للموظف: الحملات اللي متسجلتش وأرقامها، من غير الصرف */
+export const loosePhones = (q: Q) => q<Omit<Loose, 'spend'>>('select * from app.loose_campaigns()');
+/** حملة واحدة لسه متسجلتش، عشان نملا بيها فورم الإعلان */
+export const looseCampaign = async (q: Q, id: string) => (await q<{ id: string; name: string; phone: string | null; ad_account_id: string }>(
+  'select id, name, coalesce(phone_fix, phone) as phone, ad_account_id from app.campaigns where id = $1 and link is null', [id]))[0];
+
+export const adOptions = (q: Q) => q<{ id: string; label: string }>(`select id, number || ' · ' || name as label from app.ads_v
+  order by status='done', number desc limit 300`);

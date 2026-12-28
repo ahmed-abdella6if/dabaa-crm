@@ -1,0 +1,29 @@
+import { notFound } from 'next/navigation';
+import { AdForm, ClientLink, DeleteAd, Figs, Finish, Shots, Status } from '@/components/ad';
+import { LinkSelect } from '@/components/spend';
+import { requireMember, run } from '@/lib/auth';
+import { accounts, adOptions, listAds } from '@/lib/data';
+import { cairoToday, dayLabel, money } from '@/lib/text';
+
+export default async function Page({ params }: { params: Promise<{ id: string }> }) {
+  const me = await requireMember(), { id } = await params, admin = me.role === 'admin';
+  if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
+  const d = await run(async (q) => ({ ad: (await listAds(q, { id }))[0], acc: await accounts(q),
+    camps: admin ? await q<{ id: string; name: string; spend: number }>('select id, name, spend::float8 as spend from app.campaigns where ad_id=$1', [id]) : [], opts: admin ? await adOptions(q) : [] }));
+  const ad = d.ad;
+  if (!ad) notFound();
+  const mine = admin || ad.created_by === me.id;
+  return <>
+    <div className="top"><div className="stack-s"><h1>{ad.name}</h1><p className="muted small">تفعيلة {ad.number} · {dayLabel(ad.start_date)} · {ad.created_by_name}</p></div><Status ad={ad} /></div>
+    <div className="cols">
+      {mine ? <AdForm key={ad.id} ad={ad} accounts={d.acc.filter((a) => a.active || a.id === ad.ad_account_id)} today={cairoToday()} /> : <div className="card stack">{ad.caption && <p>{ad.caption}</p>}<Figs ad={ad} /></div>}
+      <div className="stack" style={{ gap: 18 }}>
+        <section className="card stack"><Figs ad={ad} /><Shots ad={ad} editable={mine} replace />{mine && ad.status !== 'done' && <div className="row"><Finish ad={ad} /></div>}</section>
+        {ad.client_phone && <section className="card"><h2>لينك المتابعة للعميل</h2><ClientLink phone={ad.client_phone} /></section>}
+        {admin && <section className="card stack"><h2 style={{ margin: 0 }}>الحملة على ميتا</h2>{d.camps.length ? d.camps.map((c) => <div key={c.id} className="stack-s"><p className="row between"><span className="small">{c.name}</span><b>{money(c.spend)}</b></p><LinkSelect id={c.id} name={c.name} ads={d.opts} value={ad.id} /></div>)
+          : <p className="muted small">لسه متربطتش بحملة. هتتربط لوحدها مع أول شيت.</p>}</section>}
+        {admin && <div><DeleteAd id={ad.id} name={ad.name} /></div>}
+      </div>
+    </div>
+  </>;
+}

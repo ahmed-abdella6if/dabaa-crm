@@ -1,0 +1,103 @@
+// تسجيل الشيت: بيشتغل بصلاحية النظام بعد ما اللي بينادي يتأكد إنه أدمن أو كلود
+import type { Q } from './db.ts';
+import { matchCampaign, type AdLite } from './match.ts';
+import { SheetError, type Sheet } from './sheet.ts';
+import { nameBase as base, phoneIn } from './text.ts';
+
+/** يربط اللي لسه متربطش، ويحدّث "صرف" في كل إعلان مربوط */
+export async function autolink(q: Q) {
+  const open = await q<{ id: string; name: string; ad_account_id: string; phone: string | null }>(
+    'select id, name, ad_account_id, coalesce(phone_fix, phone) as phone from app.campaigns where link is null');
+  if (open.length) {
+    const ads = await q<AdLite>(`select id, number, name, caption, client_phone, ad_account_id, completed_at is not null as done
+      from app.ads where deleted_at is null`);
+    const links = open.map((c) => ({ id: c.id, ad: matchCampaign(c, ads) })).filter((l) => l.ad);
+    if (links.length)
+      await q(`update app.campaigns c set link = 'ad', ad_id = l.ad
+        from jsonb_to_recordset($1::text::jsonb) as l(id uuid, ad uuid) where c.id = l.id`, [JSON.stringify(links)]);
+  }
+  // حملة مربوطة اختفت من الشيت، وظهرت مكانها على نفس الإعلان واحدة بادئة بنفس أرقامها أو أكتر: دي هي بس اسمها اتغير.
+  // الحملة الجديدة فعلًا بتبدأ من أرقام صغيرة، فصرفها بيتجمع عادي.
+  await q(`delete from app.campaigns o using app.campaigns n
+    where o.link = 'ad' and n.link = 'ad' and o.ad_id = n.ad_id and o.ad_account_id = n.ad_account_id and o.id <> n.id
+      and not o.running and n.created_at > o.updated_at and o.result_type is not distinct from n.result_type
+      and o.impressions > 0 and n.first_spend >= o.spend and n.first_impressions >= o.impressions`);
+  await q(`update app.ads a set spend = s.spend
+    from (select ad_id, sum(spend) as spend, max(updated_at) as at from app.campaigns where link = 'ad' group by ad_id) s
+    where a.id = s.ad_id and a.spend is distinct from s.spend
+      -- الصرف اللي اتكتب من اسكرين السحب ميرجعش لرقم شيت أقدم
+      and (a.completed_at is null or a.spend is null or s.at > a.completed_at)`);
+  await q(`update app.our_ads o set spend = s.spend
+    from (select our_ad_id, sum(spend) as spend from app.campaigns where link = 'ours' group by our_ad_id) s
+    where o.id = s.our_ad_id and o.spend is distinct from s.spend`);
+  return open.length;
+}
+
+type Old = { id: string; key: string; name: string; meta_id: string | null; running: boolean; spend: number; link: string | null; recent: boolean };
+
+/** لو حد زوّد أو صلّح رقم في اسم الحملة على ميتا، نفضل عارفين إنها هي هي */
+async function followRenames(q: Q, sheet: Sheet, accountId: string, old: Map<string, Old>) {
+  const now = new Set(sheet.rows.map((r) => r.key));
+  const gone = [...old.values()].filter((c) => !now.has(c.key)), fresh = sheet.rows.filter((r) => !old.has(r.key));
+  for (const r of fresh) {
+    let was = r.meta_id ? gone.find((c) => c.meta_id === r.meta_id) : undefined;
+    if (!was) {
+      const b = base(r.name);
+      const c = gone.filter((g) => b && g.running && base(g.name) === b && r.spend >= g.spend - 1 && !(g.meta_id && r.meta_id));
+      if (c.length === 1 && fresh.filter((f) => base(f.name) === b).length === 1) was = c[0];
+    }
+    if (!was) continue;
+    await q('update app.campaigns set key = $2, name = $3 where id = $1', [was.id, r.key, r.name]);
+    gone.splice(gone.indexOf(was), 1);
+    old.delete(was.key);
+    old.set(r.key, { ...was, key: r.key });
+  }
+}
+
+export async function ingest(q: Q, sheet: Sheet, accountId: string, source: 'site' | 'claude', by: string | null) {
+  // رفعتين مع بعض على نفس الحساب يستنوا بعض
+  await q('select id from app.ad_accounts where id = $1 for update', [accountId]);
+  const old = new Map((await q<Old>(`select id, key, name, meta_id, running, spend::float8 as spend, link,
+      updated_at > now() - interval '3 days' as recent from app.campaigns where ad_account_id = $1`, [accountId])).map((c) => [c.key, c]));
+  await followRenames(q, sheet, accountId, old);
+  const seen = sheet.rows.filter((r) => old.has(r.key));
+  if (!seen.length && [...old.values()].filter((c) => c.running && c.recent).length >= 3)
+    throw new SheetError('الشيت ده مفيهوش ولا حملة من اللي على الحساب الإعلاني ده. اتأكد إنك مختار الحساب الصح.');
+  const known = sheet.rows.filter((r) => (old.get(r.key)?.spend ?? 0) > 1);
+  const fell = known.filter((r) => r.spend < old.get(r.key)!.spend - 1);
+  if (fell.length && fell.length * 2 >= known.length)
+    throw new SheetError('الصرف في الشيت ده أقل من اللي متسجل. اتأكد إن المدة Maximum وإنك مختار الحساب الإعلاني الصح.');
+
+  const since = old.size === 0 ? 0 : sheet.rows.reduce((s, r) => {
+    const o = old.get(r.key);
+    return o?.link === 'private' ? s : s + Math.max(0, r.spend - (o?.spend ?? 0));
+  }, 0);
+
+  await q(`insert into app.campaigns as c (ad_account_id, key, name, running, spend, results, result_type, reach, impressions,
+      phone, meta_id, first_spend, first_impressions)
+    select $1::uuid, r.key, r.name, r.running, r.spend, r.results, r.result_type, r.reach, r.impressions, r.phone, r.meta_id, r.spend, r.impressions
+    from jsonb_to_recordset($2::text::jsonb) as r(key text, name text, running boolean, spend numeric, results numeric,
+      result_type text, reach bigint, impressions bigint, phone text, meta_id text)
+    on conflict (ad_account_id, key) do update set name = excluded.name, running = excluded.running,
+      prev_spend = c.spend, prev_at = c.updated_at, spend = excluded.spend, results = excluded.results,
+      result_type = excluded.result_type, reach = excluded.reach, impressions = excluded.impressions, updated_at = now(),
+      meta_id = excluded.meta_id, phone = excluded.phone,
+      -- لو الرقم اتغير في ميتا نفسها، التصليح القديم ملوش لازمة
+      phone_fix = case when c.phone is distinct from excluded.phone then null else c.phone_fix end`,
+  [accountId, JSON.stringify(sheet.rows.map((r) => ({
+    ...r, phone: phoneIn(r.name), reach: r.reach == null ? null : Math.round(r.reach), impressions: r.impressions == null ? null : Math.round(r.impressions) })))]);
+  // اللي مش في الشيت مبقاش شغال (الشيت بينزل بالحملات الشغالة)
+  await q(`update app.campaigns set running = false where ad_account_id = $1 and running
+    and key not in (select jsonb_array_elements_text($2::text::jsonb))`, [accountId, JSON.stringify(sheet.rows.map((r) => r.key))]);
+  await autolink(q);
+  await q(`insert into app.sheet_uploads (ad_account_id, source, uploaded_by, data_until, campaigns, spent_since)
+    values ($1, $2, $3, $4, $5, $6)`, [accountId, source, by, sheet.dataUntil, sheet.rows.length, since]);
+
+  const [s] = await q<{ matched: number; unmatched: number; no_phone: number; to_close: number }>(`select
+      count(*) filter (where c.link = 'ad')::int as matched,
+      count(*) filter (where c.link is null and c.running)::int as unmatched,
+      count(*) filter (where c.link is null and c.running and coalesce(c.phone_fix, c.phone) is null)::int as no_phone,
+      count(*) filter (where c.link = 'ad' and c.running and a.spend >= a.net)::int as to_close
+    from app.campaigns c left join app.ads a on a.id = c.ad_id where c.ad_account_id = $1`, [accountId]);
+  return { campaigns: sheet.rows.length, dataUntil: sheet.dataUntil, ...s };
+}
