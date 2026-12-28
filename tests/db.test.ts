@@ -5,6 +5,8 @@ import { ingest } from '../lib/ingest.ts';
 import { parseCsv } from '../lib/sheet.ts';
 import { autolink } from '../lib/ingest.ts';
 import { claimOld, swapAd, undoSwap } from '../lib/swap.ts';
+import { checkPassword, hashPassword } from '../lib/crypto.ts';
+import { invited, inviteAdmin, usePasswordLink } from '../lib/invite.ts';
 import { listAds } from '../lib/data.ts';
 
 let db: Backend, dab3: string, khaled: string, mona: string, mido: string, acc: string;
@@ -301,4 +303,21 @@ test('التبديل لصاحب الإعلان والإدارة بس، وبنف�
   assert.equal(await doSwap(khaled, id, 1, 'مسموح للإدارة'), null);
   await as(mona, (q) => q('update app.ads set completed_at=now() where id=$1', [id]));
   assert.match((await doSwap(mona, id, 1, 'بعد ما خلص'))!, /خلص/);
+});
+
+test('لينك الباسورد: مرة واحدة، والجديد بيوقف القديم، ومحدش من الفريق يوصله', async () => {
+  const mk = () => sys((q) => inviteAdmin(q, 'جديد', 'New@x.test', 'net'));
+  const first = await mk(), second = await mk();
+  assert.equal(await sys((q) => invited(q, first)), undefined);
+  assert.equal((await sys((q) => invited(q, second))).email, 'new@x.test');
+  await denied(as(dab3, (q) => q('select * from app.password_links')));
+  const hash = await hashPassword('my-own-password');
+  const id = await sys((q) => usePasswordLink(q, second, hash));
+  assert.ok(id);
+  const [m] = await sys((q) => q<any>('select password_hash from app.members where id=$1', [id]));
+  assert.equal(await checkPassword('my-own-password', m.password_hash), true);
+  assert.equal(await sys((q) => usePasswordLink(q, second, hash)), null);
+  const old = await mk();
+  await sys((q) => q(`update app.password_links set expires_at = now() - interval '1 minute'`));
+  assert.equal(await sys((q) => usePasswordLink(q, old, hash)), null);
 });

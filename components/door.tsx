@@ -1,6 +1,6 @@
 'use client';
 import { useActionState } from 'react';
-import { loginAdmin, loginStaff, track } from '@/app/actions';
+import { choosePassword, loginAdmin, loginStaff, track } from '@/app/actions';
 import { dayLabel, days, money, timeLabel } from '@/lib/text';
 import type { ClientAd } from '@/lib/auth';
 
@@ -26,6 +26,20 @@ export function AdminLogin() {
       <label className="field"><span>الباسورد</span><input className="input ltr" name="password" type="password" autoComplete="current-password" required /></label>
       {s.error && <p className="alert e" role="alert">{s.error}</p>}
       <button className="btn p" disabled={busy}>{busy ? 'ثواني…' : 'ادخل'}</button>
+    </form>
+  );
+}
+export function SetPassword({ token, name, email }: { token: string; name: string; email: string }) {
+  const [s, act, busy] = useActionState(choosePassword, {});
+  return (
+    <form action={act} className="stack">
+      <div className="stack-s"><h1>أهلًا {name}</h1><p className="muted">اختار الباسورد بتاعك. محدش غيرك هيعرفه.</p></div>
+      <input type="hidden" name="token" value={token} />
+      <label className="field"><span>الإيميل اللي هتدخل بيه</span><input className="input ltr" type="email" autoComplete="username" value={email} readOnly /></label>
+      <label className="field"><span>الباسورد</span><input className="input ltr" name="next" type="password" autoComplete="new-password" minLength={10} required /><small>10 حروف أو أكتر</small></label>
+      <label className="field"><span>اكتبه تاني</span><input className="input ltr" name="again" type="password" autoComplete="new-password" minLength={10} required /></label>
+      {s.error && <p className="alert e" role="alert">{s.error}</p>}
+      <button className="btn p" disabled={busy}>{busy ? 'ثواني…' : 'احفظ وادخل'}</button>
     </form>
   );
 }

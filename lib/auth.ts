@@ -4,6 +4,7 @@ import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { asMember, asSystem, type Q } from './db.ts';
 import { checkPassword, newToken, sha256 } from './crypto.ts';
+import { usePasswordLink } from './invite.ts';
 import { POST_PREFIX } from './match.ts';
 import { latinDigits, normalizePhone, withoutPhone } from './text.ts';
 
@@ -54,6 +55,13 @@ export async function loginAdmin(email: string, password: string): Promise<strin
   }
   await startSession(m.id);
   return null;
+}
+
+/** أول باسورد من اللينك، وبيدخل على طول */
+export async function setPassword(token: string, hash: string): Promise<boolean> {
+  const id = await asSystem((q) => usePasswordLink(q, token, hash));
+  if (id) await startSession(id);
+  return !!id;
 }
 
 export async function loginStaff(slug: string, phone: string): Promise<string | null> {

@@ -24,6 +24,13 @@ export async function loginAdmin(_: State, f: FormData): Promise<State> {
   if (error) return { error };
   redirect('/app');
 }
+export async function choosePassword(_: State, f: FormData): Promise<State> {
+  const next = String(f.get('next') ?? '');
+  if (next.length < 10) return { error: 'الباسورد لازم يكون 10 حروف أو أكتر.' };
+  if (next !== String(f.get('again') ?? '')) return { error: 'الباسورد مش زي بعضه في الخانتين.' };
+  if (!(await auth.setPassword(str(f, 'token'), await hashPassword(next)))) return { error: 'اللينك ده اتستخدم أو وقته خلص. اطلب لينك جديد.' };
+  redirect('/app');
+}
 export async function loginStaff(_: State, f: FormData): Promise<State> {
   const error = await auth.loginStaff(str(f, 'slug'), str(f, 'phone'));
   if (error) return { error };
@@ -228,7 +235,7 @@ export async function deleteEntry(kind: string, id: string) {
 }
 
 // ---------- الفريق ----------
-const RESERVED = ['app', 'api', 'login', 'admin', 'icon', 'track', 'www'];
+const RESERVED = ['app', 'api', 'login', 'setup', 'admin', 'icon', 'track', 'www'];
 export async function saveStaff(_: State, f: FormData): Promise<State> {
   await auth.requireAdmin();
   const id = str(f, 'id'), name = str(f, 'name').slice(0, 60), slug = str(f, 'slug').toLowerCase(), phone = normalizePhone(str(f, 'phone'));
