@@ -6,13 +6,13 @@ import { deleteEntry, saveEntry, type State } from '@/app/actions';
 import { Pick, sendShot } from './shots';
 
 export type Field = { name: string; label: string; money?: boolean; required?: boolean; hint?: string; options?: [string, string][]; suggest?: string[]; lock?: boolean };
-type P = { kind: string; title: string; fields: Field[]; today: string; shot?: string; value?: Record<string, any> };
+type P = { kind: string; title: string; fields: Field[]; today: string; shot?: string; value?: Record<string, any>; soft?: boolean };
 
 export function EntryButton(p: P) {
   const d = useRef<HTMLDialogElement>(null);
   const [n, setN] = useState(0);
   return <>
-    <button className={p.value ? 'btn s icon' : 'btn p'} aria-label={p.value ? `عدّل ${p.value.name}` : undefined} onClick={() => { setN(n + 1); d.current?.showModal(); }}>
+    <button className={p.value ? 'btn s icon' : p.soft ? 'btn' : 'btn p'} aria-label={p.value ? `عدّل ${p.value.name}` : undefined} onClick={() => { setN(n + 1); d.current?.showModal(); }}>
       {p.value ? <Pencil size={17} /> : <><Plus size={20} />{p.title}</>}</button>
     <dialog ref={d}>{n > 0 && <Form key={n} {...p} close={() => d.current?.close()} />}</dialog>
   </>;

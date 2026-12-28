@@ -198,7 +198,9 @@ const opt = (f: FormData, k: string, what: string) => {
 
 export async function saveEntry(_: State, f: FormData): Promise<State> {
   const me = await auth.requireAdmin();
-  const kind = str(f, 'kind'), id = str(f, 'id') || null, name = str(f, 'name').slice(0, 200), date = str(f, 'date');
+  const kind = str(f, 'kind'), id = str(f, 'id') || null, date = str(f, 'date');
+  const moved = kind === 'private' && me.private_kind === 'net' && f.has('transferred'); // تحويل من صافي ضبع
+  const name = str(f, 'name').slice(0, 200) || (moved ? 'تحويل' : '');
   if (!name) return { error: 'اكتب الاسم.' };
   if (!isDate(date)) return { error: 'اختار التاريخ.' };
   try {
@@ -216,8 +218,9 @@ export async function saveEntry(_: State, f: FormData): Promise<State> {
         const category = ['salary', 'rent', 'bills', 'other'].includes(str(f, 'category')) ? str(f, 'category') : 'other';
         return save(q, 'obligations', { name, date, category, amount: need(parseAmount(str(f, 'amount')), 'المبلغ') });
       }
-      if (kind === 'private') return save(q, 'private_entries', me.private_kind === 'net'
-        ? { name, date, net: need(parseAmount(str(f, 'net')), 'الصافي') }
+      if (kind === 'private') return save(q, 'private_entries', moved
+        ? { name, date, net: null, transferred: need(parseAmount(str(f, 'transferred')), 'حوّلت كام') }
+        : me.private_kind === 'net' ? { name, date, net: need(parseAmount(str(f, 'net')), 'الصافي') }
         : { name, date, transferred: opt(f, 'transferred', 'حول كام'), spent: opt(f, 'spent', 'صرف كام') });
       throw new SheetError('نوع مش معروف.');
     });
