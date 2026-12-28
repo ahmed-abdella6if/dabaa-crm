@@ -1,4 +1,4 @@
-// تسجيل الشيت: بيشتغل بصلاحية النظام بعد ما اللي بينادي يتأكد إنه أدمن أو كلود
+// تسجيل الشيت: بيشتغل بصلاحية النظام بعد ما اللي بينادي يتأكد إنه من الفريق أو كلود
 import type { Q } from './db.ts';
 import { matchCampaign, sameText, type AdLite } from './match.ts';
 import { SheetError, type Sheet } from './sheet.ts';

@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { Empty } from '@/components/bits';
 import { Plus } from 'lucide-react';
-import { CampaignPhone, LinkSelect, SheetUpload } from '@/components/spend';
+import { CampaignPhone, LinkSelect, SheetHelp, SheetUpload } from '@/components/spend';
 import { requireAdmin, run } from '@/lib/auth';
 import { adOptions, spendBoard, type SpendAd } from '@/lib/data';
 import { badPhoneIn, cairoToday, dayLabel, money, timeLabel } from '@/lib/text';
@@ -35,7 +35,7 @@ export default async function Page() {
       </div>
       <div className="stack" style={{ gap: 18 }}>
         <section className="card stack">{b.uploads.length ? <SheetUpload accounts={b.uploads} /> : <p>ضيف حساب إعلاني الأول من <Link className="b" href="/app/team">صفحة الفريق</Link>.</p>}
-          <details><summary>أطلّع الشيت إزاي؟</summary><ol style={{ margin: 0, paddingInlineStart: 20 }}><li>افتح Ads Manager من كمبيوتر، تبويب Campaigns.</li><li>اكتب رقم العميل في اسم كل حملة.</li><li>خلي المدة Maximum.</li><li>اعمل Export بصيغة ‎.csv أو ‎.xlsx.</li><li>اديه لكلود، أو ارفعه هنا.</li></ol></details></section>
+          <SheetHelp /></section>
         <section className="card"><h2>آخر تحديث</h2><div className="list">{b.uploads.map((u) => <div key={u.id} className="stack-s"><bdi className="b">{u.name}</bdi>
           {u.at ? <span className="small muted">{timeLabel(u.at)}{u.source === 'claude' ? ' · عن طريق كلود' : ''}</span> : <span className="small muted">لسه متحدثش</span>}
           {u.data_until && u.data_until < today && <span className="pill waiting" style={{ justifySelf: 'start' }}>الأرقام لحد يوم {dayLabel(u.data_until)}</span>}</div>)}</div></section>

@@ -8,7 +8,7 @@ export const LINKS = [
   ['/app', 'الأساسي', House], ['/app/spend', 'نتائج الصرف', Gauge], ['/app/ours', 'إعلاناتنا', Megaphone],
   ['/app/obligations', 'الالتزامات', ReceiptText], ['/app/savings', 'تحويش', PiggyBank], ['/app/private', 'البرايفت بتاعي', Lock], ['/app/team', 'الفريق', Users],
 ] as const;
-const STAFF = [LINKS[0], ['/app/phones', 'أرقام العملاء', Phone]] as const;
+const STAFF = [LINKS[0], ['/app/phones', 'الشيت والأرقام', Phone]] as const;
 const cur = (p: string, h: string) => (h === '/app' ? p === '/app' || p.startsWith('/app/ads') : p.startsWith(h)) ? 'page' as const : undefined;
 
 export function Side({ admin, name }: { admin: boolean; name: string }) {
@@ -30,7 +30,7 @@ export function Bottom({ admin }: { admin: boolean }) {
       {admin && <Link href="/app/spend" aria-current={cur(p, '/app/spend')}><Gauge size={22} />الصرف</Link>}
       <Link className="add" href="/app/new" aria-label="ضيف إعلان"><Plus size={28} /></Link>
       {admin && <Link href="/app/private" aria-current={cur(p, '/app/private')}><Lock size={22} />البرايفت</Link>}
-      {!admin && <Link href="/app/phones" aria-current={cur(p, '/app/phones')}><Phone size={22} />الأرقام</Link>}
+      {!admin && <Link href="/app/phones" aria-current={cur(p, '/app/phones')}><Phone size={22} />الشيت</Link>}
       <Link href="/app/more" aria-current={cur(p, '/app/more')}><Menu size={22} />المزيد</Link>
     </nav>
   );

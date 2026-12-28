@@ -120,6 +120,8 @@ export async function spendBoard(q: Q) {
 }
 
 export type Loose = { id: string; name: string; account: string; spend: number; phone: string | null; fixed: boolean };
+/** الحسابات اللي ينفع يترفع عليها شيت */
+export const sheetAccounts = (q: Q) => q<{ id: string; name: string }>('select id, name from app.ad_accounts where active order by name');
 /** للموظف: الحملات اللي متسجلتش وأرقامها، من غير الصرف */
 export const loosePhones = (q: Q) => q<Omit<Loose, 'spend'>>('select * from app.loose_campaigns()');
 /** حملة واحدة لسه متسجلتش، عشان نملا بيها فورم الإعلان */

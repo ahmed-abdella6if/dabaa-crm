@@ -18,6 +18,8 @@ export function SheetUpload({ accounts }: { accounts: { id: string; name: string
     </form>
   );
 }
+export const SheetHelp = () => <details><summary>أطلّع الشيت إزاي؟</summary><ol style={{ margin: 0, paddingInlineStart: 20 }}><li>افتح Ads Manager من كمبيوتر، تبويب Campaigns.</li><li>اكتب رقم العميل في اسم كل حملة.</li><li>خلي المدة Maximum.</li><li>اعمل Export بصيغة ‎.csv أو ‎.xlsx.</li><li>اديه لكلود، أو ارفعه هنا.</li></ol></details>;
+
 export function LinkSelect({ id, ads, value = '', name }: { id: string; ads: { id: string; label: string }[]; value?: string; name: string }) {
   const [busy, go] = useTransition();
   return (

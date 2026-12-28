@@ -5,6 +5,7 @@ import * as auth from '@/lib/auth';
 import { hashPassword, newToken, sha256 } from '@/lib/crypto';
 import { asMember, asSystem, type Q } from '@/lib/db';
 import { autolink, ingest } from '@/lib/ingest';
+import { sheetAccounts } from '@/lib/data';
 import { parseFile, SheetError } from '@/lib/sheet';
 import { claimOld, swapAd as swap, undoSwap as undo } from '@/lib/swap';
 import { normalizePhone, parseAmount } from '@/lib/text';
@@ -132,11 +133,13 @@ export async function deleteAd(id: string) {
 }
 
 // ---------- الشيت ----------
+/** أي حد من الفريق يرفع. ingest بيشتغل بصلاحية النظام، والموظف بيرجعله العدد بس من غير الصرف */
 export async function uploadSheet(_: State, f: FormData): Promise<State> {
-  const me = await auth.requireAdmin();
+  const me = await auth.requireMember();
   const acc = str(f, 'ad_account_id'), file = f.get('file');
   if (!isId(acc)) return { error: 'اختار الحساب الإعلاني.' };
   if (!(file instanceof File) || !file.size) return { error: 'اختار الملف.' };
+  if (!(await auth.run(sheetAccounts)).some((a) => a.id === acc)) return { error: 'الحساب الإعلاني ده مقفول.' };
   try {
     const sheet = await parseFile(file.name, new Uint8Array(await file.arrayBuffer()));
     const r = await asSystem((q) => ingest(q, sheet, acc, 'site', me.id));

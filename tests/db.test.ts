@@ -7,7 +7,7 @@ import { autolink } from '../lib/ingest.ts';
 import { claimOld, swapAd, undoSwap } from '../lib/swap.ts';
 import { checkPassword, hashPassword } from '../lib/crypto.ts';
 import { invited, inviteAdmin, usePasswordLink } from '../lib/invite.ts';
-import { listAds } from '../lib/data.ts';
+import { listAds, sheetAccounts } from '../lib/data.ts';
 
 let db: Backend, dab3: string, khaled: string, mona: string, mido: string, acc: string;
 const as = <T>(id: string, fn: (q: Q) => Promise<T>) => asMember(id, fn, db);
@@ -320,4 +320,13 @@ test('لينك الباسورد: مرة واحدة، والجديد بيوقف �
   const old = await mk();
   await sys((q) => q(`update app.password_links set expires_at = now() - interval '1 minute'`));
   assert.equal(await sys((q) => usePasswordLink(q, old, hash)), null);
+});
+
+test('الموظف يرفع شيت من غير ما يشوف الصرف، والحساب المقفول مبيظهرش', async () => {
+  const [off] = await sys((q) => q<any>(`insert into app.ad_accounts (name, active) values ('مقفول', false) returning id`));
+  const open = await as(mona, sheetAccounts);
+  assert.ok(open.some((a) => a.id === acc));
+  assert.ok(!open.some((a) => a.id === off.id));
+  assert.equal((await as(mona, (q) => q('select 1 from app.campaigns'))).length, 0);
+  assert.equal((await as(mona, (q) => q('select 1 from app.sheet_uploads'))).length, 0);
 });
