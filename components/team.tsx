@@ -1,7 +1,7 @@
 'use client';
 import { useActionState, useEffect, useRef, useState, useTransition } from 'react';
 import { Copy, Download, Pencil, Plus } from 'lucide-react';
-import { changePassword, newClaudeLink, saveAccount, saveStaff, setAccountActive, setActive } from '@/app/actions';
+import { changePassword, newClaudeLink, saveAccount, saveStaff, saveWhatsapp, setAccountActive, setActive } from '@/app/actions';
 
 type Staff = { id: string; name: string; slug: string; phone: string; sees_all: boolean; active: boolean };
 const Msg = ({ s }: { s: { error?: string; ok?: string } }) => s.error ? <p className="alert e" role="alert">{s.error}</p> : s.ok ? <p className="alert k" role="status">{s.ok}</p> : null;
@@ -43,6 +43,11 @@ export function Toggle({ id, active, what }: { id: string; active: boolean; what
 export function AccountForm() {
   const [s, act, busy] = useActionState(saveAccount, {});
   return <form action={act} className="stack-s"><div className="row"><input className="input grow" name="name" placeholder="اسم الحساب على ميتا" aria-label="اسم الحساب الإعلاني" required /><button className="btn" disabled={busy}>ضيف</button></div><Msg s={s} /></form>;
+}
+export function Whatsapp({ value }: { value: string | null }) {
+  const [s, act, busy] = useActionState(saveWhatsapp, {});
+  const [, go] = useTransition();
+  return <form className="stack-s" onSubmit={(e) => { e.preventDefault(); const f = new FormData(e.currentTarget); go(() => act(f)); }}><div className="row"><input className="input ltr grow" name="whatsapp" type="tel" inputMode="tel" placeholder="01" defaultValue={value ?? ''} aria-label="رقم واتساب الشركة" /><button className="btn" disabled={busy}>احفظ</button></div><Msg s={s} /></form>;
 }
 export function ClaudeLink({ exists }: { exists: boolean }) {
   const [path, set] = useState('');

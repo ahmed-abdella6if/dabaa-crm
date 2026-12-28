@@ -1,12 +1,12 @@
 import { Download } from 'lucide-react';
-import { AccountForm, ClaudeLink, CopyLink, Password, ShotsExport, StaffForm, Toggle } from '@/components/team';
+import { AccountForm, ClaudeLink, CopyLink, Password, ShotsExport, StaffForm, Toggle, Whatsapp } from '@/components/team';
 import { requireAdmin, run } from '@/lib/auth';
 import { accounts } from '@/lib/data';
 import { asSystem } from '@/lib/db';
 import { cairoToday, monthLabel, shiftMonth, timeLabel } from '@/lib/text';
 export default async function Page() {
   await requireAdmin();
-  const d = await run(async (q) => ({ acc: await accounts(q), staff: await q<any>(`select id, name, slug, phone, sees_all, active from app.members where role='staff' order by active desc, created_at`) }));
+  const d = await run(async (q) => ({ acc: await accounts(q), wa: (await q<{ whatsapp: string | null }>('select whatsapp from app.settings'))[0]?.whatsapp ?? null, staff: await q<any>(`select id, name, slug, phone, sees_all, active from app.members where role='staff' order by active desc, created_at`) }));
   const [t] = await asSystem((q) => q<{ used: string | null }>(`select to_char(last_used_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"') as used from app.claude_tokens where revoked_at is null`));
   const now = cairoToday().slice(0, 7);
   return <>
@@ -18,6 +18,7 @@ export default async function Page() {
         <section className="card stack"><h2 style={{ margin: 0 }}>الحسابات الإعلانية</h2><AccountForm /><div className="list">{d.acc.map((a) => <div key={a.id} className="row between"><span><bdi className="b">{a.name}</bdi> {!a.active && <span className="pill red">متوقف</span>}</span><Toggle id={a.id} active={a.active} what="account" /></div>)}</div></section>
       </div>
       <div className="stack" style={{ gap: 18 }}>
+        <section className="card stack"><h2 style={{ margin: 0 }}>واتساب الشركة</h2><p className="muted small">لما العميل يطلب يوقف إعلانه أو يزوّد ميزانيته، رسالته بتروح على الرقم ده.{!d.wa && <b className="bad"> من غيره الاختيارات مش بتظهر للعميل.</b>}</p><Whatsapp value={d.wa} /></section>
         <section className="card stack"><h2 style={{ margin: 0 }}>كلود</h2><p className="muted small">كلود بياخد الشيت ويحدّث أرقام الحملات من اللينك ده. مبيشوفش البرايفت ولا الحسابات.{t?.used && <> آخر استخدام {timeLabel(t.used)}.</>}</p><ClaudeLink exists={!!t} /></section>
         <section className="card stack"><h2 style={{ margin: 0 }}>نسخة احتياطية</h2><a className="btn s" href="/api/export" download><Download size={17} />نزّل الأرقام إكسل</a>{[0, -1].map((k) => <ShotsExport key={k} month={shiftMonth(now, k)} label={`اسكرينات ${monthLabel(shiftMonth(now, k))}`} />)}</section>
         <section className="card stack"><h2 style={{ margin: 0 }}>الباسورد بتاعي</h2><Password /></section>

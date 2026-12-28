@@ -149,3 +149,4 @@ dialog.view{width:min(900px,calc(100vw - 20px));padding:10px;background:var(--br
 @media(max-width:480px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.ads{grid-template-columns:minmax(0,1fr)}.top .seg{flex:1}.month{width:100%;justify-content:space-between}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 .list bdi{text-align:right}
+.ask{border-top:1px solid var(--line,#eadfd2);padding-top:14px}.ask [aria-pressed=true]{background:var(--brown-9);color:#fff}

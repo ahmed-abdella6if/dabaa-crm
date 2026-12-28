@@ -274,6 +274,14 @@ export async function saveAccount(_: State, f: FormData): Promise<State> {
   done();
   return { ok: 'اتضاف.' };
 }
+export async function saveWhatsapp(_: State, f: FormData): Promise<State> {
+  await auth.requireAdmin();
+  const raw = str(f, 'whatsapp'), phone = raw ? normalizePhone(raw) : null;
+  if (raw && !phone) return { error: 'الرقم مش مظبوط. اكتبه كامل، زي 01012345678.' };
+  await auth.run((q) => q('update app.settings set whatsapp = $1', [phone]));
+  done();
+  return { ok: phone ? 'اتحفظ. العملاء هيبعتوا طلباتهم على الرقم ده.' : 'اتشال. الاختيارات اختفت من عند العملاء.' };
+}
 export async function setAccountActive(id: string, active: boolean) {
   await auth.requireAdmin();
   await auth.run((q) => q('update app.ad_accounts set active=$2 where id=$1', [id, active]));

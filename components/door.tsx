@@ -1,7 +1,8 @@
 'use client';
-import { useActionState } from 'react';
+import { useActionState, useState } from 'react';
+import { CircleStop, MessageCircle, TrendingUp } from 'lucide-react';
 import { choosePassword, loginAdmin, loginStaff, track } from '@/app/actions';
-import { dayLabel, days, money, timeLabel } from '@/lib/text';
+import { dayLabel, days, money, parseAmount, requestText, timeLabel, waPhone } from '@/lib/text';
 import type { ClientAd } from '@/lib/auth';
 
 export function Door({ children }: { children: React.ReactNode }) {
@@ -59,7 +60,32 @@ export function StaffLogin({ slug, name }: { slug: string; name: string }) {
 const RESULT: Record<string, string> = { messages: 'رسالة', purchases: 'عملية شراء', leads: 'عميل محتمل', views: 'مشاهدة', visits: 'زيارة للصفحة',
   clicks: 'ضغطة على اللينك', engagement: 'تفاعل', likes: 'إعجاب بالصفحة', reach: 'شخص وصلهم', other: 'نتيجة' };
 
-function ClientCard({ a }: { a: ClientAd }) {
+/** إيقاف أو زيادة ميزانية. الموقع مبيغيرش حاجة، بيفتح واتساب برسالة جاهزة بس */
+function Ask({ a, phone, whatsapp }: { a: ClientAd; phone: string; whatsapp: string }) {
+  const [want, setWant] = useState<'stop' | 'more' | null>(null);
+  const [raw, setRaw] = useState('');
+  const [err, setErr] = useState('');
+  const to = Math.round(parseAmount(raw) ?? 0), more = want === 'more';
+  const pick = (w: 'stop' | 'more') => { setWant(want === w ? null : w); setErr(''); };
+  const check = (e: React.MouseEvent) => {
+    const m = !more ? '' : to <= 0 || to > 9_999_999 ? 'اكتب الميزانية الجديدة بالأرقام.' : a.spend != null && to <= a.spend ? `إعلانك صرف ${money(a.spend)} جنيه. اكتب رقم أكبر.` : '';
+    setErr(m); if (m) e.preventDefault();
+  };
+  return (
+    <div className="ask stack-s">
+      <div className="row"><button type="button" className="btn s grow" aria-pressed={want === 'stop'} onClick={() => pick('stop')}><CircleStop size={18} />وقّف الإعلان</button>
+        <button type="button" className="btn s grow" aria-pressed={more} onClick={() => pick('more')}><TrendingUp size={18} />زوّد الميزانية</button></div>
+      {want && <>
+        {more && <label className="field"><span>عايز الميزانية كلها تبقى كام؟</span><input className="input" inputMode="decimal" value={raw} onChange={(e) => { setRaw(e.target.value); setErr(''); }} placeholder="1500" /><small>المبلغ كله بالجنيه، مش الزيادة بس.</small></label>}
+        {err && <p className="alert e" role="alert">{err}</p>}
+        <a className="btn p" href={`https://wa.me/${waPhone(whatsapp)}?text=${encodeURIComponent(requestText(a, phone, more ? to : undefined))}`} target="_blank" rel="noopener noreferrer" onClick={check}><MessageCircle size={19} />كمّل على واتساب</a>
+        <p className="muted small">الرسالة هتبقى جاهزة، دوس إرسال بس. {more ? 'الميزانية هتزيد' : 'الإعلان هيقف'} بعد ما الفريق يرد عليك.</p>
+      </>}
+    </div>
+  );
+}
+
+function ClientCard({ a, phone, whatsapp }: { a: ClientAd; phone?: string; whatsapp?: string | null }) {
   const on = a.status === 'active';
   return (
     <article className="card stack">
@@ -79,6 +105,7 @@ function ClientCard({ a }: { a: ClientAd }) {
           <div className="bar"><i style={{ width: `${a.pct}%` }} /></div></div>}
         <p className="muted small">آخر تحديث {timeLabel(a.updated_at)}</p>
       </> : <p className="muted">النتايج هتظهر هنا مع أول تحديث.</p>}
+      {on && phone && whatsapp && <Ask a={a} phone={phone} whatsapp={whatsapp} />}
     </article>
   );
 }
@@ -93,7 +120,7 @@ export function Track() {
         {s?.error && <p className="alert e" role="alert">{s.error}</p>}
         <button className="btn p" disabled={busy}>{busy ? 'ثواني…' : 'وريني إعلاني'}</button>
       </form>
-      {s?.ads?.map((a, i) => <ClientCard key={i} a={a} />)}
+      {s?.ads?.map((a, i) => <ClientCard key={i} a={a} phone={s.phone} whatsapp={s.whatsapp} />)}
     </div>
   );
 }

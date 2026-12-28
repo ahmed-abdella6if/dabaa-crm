@@ -7,6 +7,7 @@ import { autolink } from '../lib/ingest.ts';
 import { claimOld, swapAd, undoSwap } from '../lib/swap.ts';
 import { checkPassword, hashPassword } from '../lib/crypto.ts';
 import { invited, inviteAdmin, usePasswordLink } from '../lib/invite.ts';
+import { requestText } from '../lib/text.ts';
 import { listAds, sheetAccounts } from '../lib/data.ts';
 
 let db: Backend, dab3: string, khaled: string, mona: string, mido: string, acc: string;
@@ -329,4 +330,16 @@ test('الموظف يرفع شيت من غير ما يشوف الصرف، وال
   assert.ok(!open.some((a) => a.id === off.id));
   assert.equal((await as(mona, (q) => q('select 1 from app.campaigns'))).length, 0);
   assert.equal((await as(mona, (q) => q('select 1 from app.sheet_uploads'))).length, 0);
+});
+
+test('واتساب الشركة: الشريكين بس يغيّروه، والرسالة فيها بيانات الإعلان', async () => {
+  await as(khaled, (q) => q(`update app.settings set whatsapp = '01000000009'`));
+  assert.equal((await as(dab3, (q) => q<any>('select whatsapp from app.settings')))[0].whatsapp, '01000000009');
+  assert.equal((await as(mona, (q) => q('select 1 from app.settings'))).length, 0);
+  assert.equal((await as(mona, (q) => q(`update app.settings set whatsapp = '01000000001' returning id`))).length, 0);
+  await denied(as(dab3, (q) => q('delete from app.settings')));
+  const more = requestText({ name: 'عبايات', number: 770 }, '01012345678', 1500);
+  for (const x of ['1,500 جنيه', 'عبايات', '770', '01012345678']) assert.ok(more.includes(x));
+  const stop = requestText({ name: 'عبايات', number: null }, '01012345678');
+  assert.ok(stop.includes('أوقف') && !stop.includes('التفعيلة'));
 });

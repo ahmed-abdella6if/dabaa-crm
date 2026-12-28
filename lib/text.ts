@@ -56,6 +56,11 @@ const nf = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 export const money = (n: number | null | undefined) =>
   n == null ? '—' : (Math.round(n) < 0 ? '−' : '') + nf.format(Math.abs(Math.round(n)));
 
+/** رسالة الواتساب اللي العميل بيبعتها عن إعلانه. to = الميزانية الجديدة، ومن غيرها يبقى إيقاف */
+export const requestText = (a: { name: string; number: number | null }, phone: string, to?: number) => [
+  to ? `السلام عليكم، عايز أزوّد ميزانية إعلاني لـ ${money(to)} جنيه.` : 'السلام عليكم، عايز أوقف إعلاني.',
+  '', `الإعلان: ${a.name}`, ...(a.number ? [`رقم التفعيلة: ${a.number}`] : []), `رقم تليفوني: ${phone}`].join('\n');
+
 const MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
 export const monthLabel = (ym: string) => `${MONTHS[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}`;
 export const shiftMonth = (ym: string, by: number) => {

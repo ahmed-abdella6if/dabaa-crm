@@ -116,12 +116,12 @@ export async function changePassword(memberId: string, old: string, hash: string
 
 // ---------- صفحة العميل ----------
 export type ClientAd = {
-  name: string; caption: string | null; status: 'active' | 'waiting' | 'done'; remaining: number | null; days: number | null;
+  name: string; number: number | null; caption: string | null; status: 'active' | 'waiting' | 'done'; remaining: number | null; days: number | null;
   spend: number | null; pct: number | null; results: number | null; result_type: string | null;
   reach: number | null; impressions: number | null; updated_at: string | null; swapped_on: string | null;
 };
 
-export async function clientAds(phoneRaw: string): Promise<{ error?: string; ads?: ClientAd[] }> {
+export async function clientAds(phoneRaw: string): Promise<{ error?: string; ads?: ClientAd[]; phone?: string; whatsapp?: string | null }> {
   const key = `client:${await ip()}`;
   if (await blocked(key, 30, 60)) return { error: 'محاولات كتير. جرب تاني بعد ساعة.' };
   const phone = normalizePhone(latinDigits(phoneRaw));
@@ -131,7 +131,7 @@ export async function clientAds(phoneRaw: string): Promise<{ error?: string; ads
   const at = `to_char(%s at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as updated_at`;
   const ads = await asSystem(async (q) => [
     ...await q<ClientAd>(`
-    select a.name, a.caption, a.status, a.remaining, a.days, a.spend,
+    select a.name, a.number, a.caption, a.status, a.remaining, a.days, a.spend,
       case when a.spend is not null then least(100, round(a.spend / a.net * 100))::int end as pct,
       top.results::float8 as results, top.result_type, s.reach::float8 as reach, s.impressions::float8 as impressions,
       ${at.replace('%s', 's.updated_at')},
@@ -147,7 +147,7 @@ export async function clientAds(phoneRaw: string): Promise<{ error?: string; ads
     order by a.status = 'active' desc, a.start_date desc limit 30`, [phone]),
     // حملات عليها الرقم في اسمها ولسه متسجلتش كإعلان
     ...await q<ClientAd>(`
-    select c.name, null as caption, case when c.running then 'active' else 'done' end as status, null as remaining, null as days,
+    select c.name, null as number, null as caption, case when c.running then 'active' else 'done' end as status, null as remaining, null as days,
       c.spend::float8 as spend, null as pct, c.results::float8 as results, c.result_type, c.reach::float8 as reach,
       c.impressions::float8 as impressions, ${at.replace('%s', 'c.updated_at')}, null as swapped_on
     from app.campaigns c where c.link is null and coalesce(c.phone_fix, c.phone) = $1
@@ -155,5 +155,6 @@ export async function clientAds(phoneRaw: string): Promise<{ error?: string; ads
     order by c.running desc, c.spend desc limit 30`, [phone]),
   ].map((a) => ({ ...a, name: withoutPhone(a.name.replace(POST_PREFIX, '')) || 'إعلانك' })));
   if (!ads.length) { await miss(key); return { error: 'مفيش إعلانات على الرقم ده دلوقتي. اتأكد من الرقم أو كلّمنا.' }; }
-  return { ads };
+  const [w] = await asSystem((q) => q<{ whatsapp: string | null }>('select whatsapp from app.settings'));
+  return { ads, phone, whatsapp: w?.whatsapp };
 }
