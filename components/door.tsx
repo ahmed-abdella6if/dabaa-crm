@@ -94,8 +94,9 @@ function ClientCard({ a, phone, whatsapp }: { a: ClientAd; phone?: string; whats
       </div>
       <div className="stack-s"><h2>{a.name}</h2>{a.caption && <p className="muted small">{a.caption.slice(0, 160)}</p>}</div>
       <div className="total"><span>توتال صرف الإعلان</span>{a.spend == null ? <span className="small">هيظهر مع أول تحديث</span> : <b>{money(a.spend)} ج</b>}</div>
-      {(a.budget != null || a.starts || a.ends) && <dl className="when">
-        {a.budget != null && <div><dt>ميزانية الحملة</dt><dd>{money(a.budget)} ج {a.budget_type === 'daily' ? 'في اليوم' : 'للمدة كلها'}</dd></div>}
+      {(a.budget != null || a.planned != null || a.starts || a.ends) && <dl className="when">
+        {a.budget != null && (a.budget_type === 'daily' || a.planned == null) && <div><dt>ميزانية الحملة</dt><dd>{money(a.budget)} ج {a.budget_type === 'daily' ? 'في اليوم' : 'للمدة كلها'}</dd></div>}
+        {a.planned != null && <div><dt>هيصرف في المدة كلها</dt><dd>{money(a.planned)} ج</dd></div>}
         {a.starts && <div><dt>بدأ يوم</dt><dd>{fullDay(a.starts)}</dd></div>}
         {a.ends && <div><dt>هينتهي يوم</dt><dd>{fullDay(a.ends)}</dd></div>}
       </dl>}

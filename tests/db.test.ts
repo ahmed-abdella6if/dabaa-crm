@@ -383,3 +383,27 @@ test('العميل يشوف ميزانية الحملة من الشيت، وبد
   await sys((q) => q(`update app.ads set start_date = '2025-03-01', stopped_on = '2025-03-04' where id = $1`, [reg.id]));
   assert.deepEqual((await sys((q) => clientBoard(q, phone))).past.map((p) => [p.day, p.ends]), [['2025-03-01', '2025-03-04']]);
 });
+
+test('المبلغ الكلي: ميزانية اليوم في الأيام، والتبديل محسوب، ومبيظهرش لو الصرف عدّاه', async () => {
+  const phone = '01055555505', loose = '01055555506';
+  const [a2] = await sys((q) => q<{ id: string }>(`insert into app.ad_accounts (name) values ('planned') returning id`));
+  const up = (rows: string[]) => sys((q) => ingest(q, parseCsv('Campaign name,Campaign delivery,Amount spent (EGP),Ad set budget,Ad set budget type,Starts,Ends\n' + rows.join('\n')), a2.id, 'site', null));
+  const seen = async (p: string) => (await sys((q) => clientBoard(q, p))).ads.map((a) => [a.planned == null ? null : Math.round(a.planned), a.pct]);
+  const reg = await addAd(mona, 'سبع أيام', 2900, 2000, { phone, days: 7 });
+  await sys((q) => q('update app.ads set ad_account_id = $2 where id = $1', [reg.id, a2.id]));
+  assert.deepEqual(await seen(phone), [[null, null]]);
+  await up([`سبع أيام ${phone},active,1125,321.43,Daily,,`, `حر ${loose},active,100,200,Daily,2099-01-01,2099-01-06`]);
+  assert.deepEqual(await seen(phone), [[2250, 50]]);
+  assert.deepEqual(await seen(loose), [[1000, 10]]);
+  await up([`سبع أيام ${phone},active,1125,1500,Lifetime,,`, `حر ${loose},active,100,200,Daily,,2099-01-06`]);
+  assert.deepEqual(await seen(phone), [[1500, 75]]);
+  assert.deepEqual(await seen(loose), [[null, null]]);
+  // عدّى المبلغ بكتير: يرجع للحسبة القديمة من غير مبلغ كلي
+  await up([`سبع أيام ${phone},active,1800,100,Daily,,`, `حر ${loose},active,100,200,Daily,,`]);
+  assert.deepEqual(await seen(phone), [[null, 90]]);
+  // اتبدّل: القديم صرف 1800، والجديد 100 في اليوم لمدة 4 أيام
+  assert.equal(await as(mona, (q) => swapAd(q, reg.id, { spend: 1800, name: 'النسخة الجديدة', caption: null, url: 'https://x.test/3', days: 4 })), null);
+  await sys((q) => claimOld(q, reg.id));
+  await up([`سبع أيام ${phone},inactive,1800,100,Daily,,`, `النسخة الجديدة ${phone},active,20,100,Daily,,`, `حر ${loose},active,100,200,Daily,,`]);
+  assert.deepEqual(await seen(phone), [[2200, 83]]);
+});
