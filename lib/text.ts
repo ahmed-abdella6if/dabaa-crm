@@ -74,3 +74,7 @@ export const timeLabel = (iso: string) =>
 
 /** باقي 3 أيام / يوم واحد / يومين */
 export const days = (n: number) => (n === 1 ? 'يوم' : n === 2 ? 'يومين' : n >= 3 && n <= 10 ? `${n} أيام` : `${n} يوم`);
+
+export const SITE = 'https://www.aldab3marketingagency.com';
+/** أي لينك بيتبعت لحد يبقى بدومين الشركة، حتى لو الموقع مفتوح من لينك فيرسل القديم */
+export const siteOrigin = (o: string) => (o.endsWith('.vercel.app') ? SITE : o);

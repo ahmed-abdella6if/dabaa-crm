@@ -5,7 +5,7 @@ import { useRef, useState, useTransition } from 'react';
 import { Check, Circle, Copy, ExternalLink, MessageCircle, Pencil, RefreshCw, Trash2, Undo2 } from 'lucide-react';
 import { deleteAd, finishAd, saveAd, swapAd, toggleReview, undoSwap } from '@/app/actions';
 import type { Ad } from '@/lib/data';
-import { dayLabel, days, money, parseAmount, waPhone } from '@/lib/text';
+import { dayLabel, days, money, parseAmount, siteOrigin, waPhone } from '@/lib/text';
 import { Drop, Pick, sendShot, View } from './shots';
 
 type Me = { id: string; admin: boolean };
@@ -150,7 +150,7 @@ export function Swaps({ ad, editable }: { ad: Ad; editable: boolean }) {
 }
 export function ClientLink({ phone }: { phone: string }) {
   const [ok, set] = useState(false);
-  const text = () => `أهلًا، ده لينك متابعة إعلانك:\n${location.origin}\nاكتب رقم تليفونك ${phone} وهتشوف إعلانك جاب كام نتيجة وفاضله كام يوم.`;
+  const text = () => `أهلًا، ده لينك متابعة إعلانك:\n${siteOrigin(location.origin)}\nاكتب رقم تليفونك ${phone} وهتشوف إعلانك جاب كام نتيجة وفاضله كام يوم.`;
   return (
     <div className="row wrap">
       <button className="btn s" onClick={() => window.open(`https://wa.me/${waPhone(phone)}?text=${encodeURIComponent(text())}`, '_blank', 'noopener')}><MessageCircle size={18} />ابعت لينك المتابعة واتساب</button>

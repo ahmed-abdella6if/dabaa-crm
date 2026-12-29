@@ -2,6 +2,7 @@
 import { useActionState, useEffect, useRef, useState, useTransition } from 'react';
 import { Copy, Download, Pencil, Plus } from 'lucide-react';
 import { changePassword, newClaudeLink, saveAccount, saveStaff, saveWhatsapp, setAccountActive, setActive } from '@/app/actions';
+import { siteOrigin } from '@/lib/text';
 
 type Staff = { id: string; name: string; slug: string; phone: string; sees_all: boolean; active: boolean };
 const Msg = ({ s }: { s: { error?: string; ok?: string } }) => s.error ? <p className="alert e" role="alert">{s.error}</p> : s.ok ? <p className="alert k" role="status">{s.ok}</p> : null;
@@ -24,7 +25,7 @@ function Inner({ m, close }: { m?: Staff; close: () => void }) {
       <h2>{m ? `تعديل ${m.name}` : 'موظف جديد'}</h2><input type="hidden" name="id" value={m?.id ?? ''} />
       <label className="field"><span>الاسم</span><input className="input" name="name" defaultValue={m?.name} placeholder="منى" required /></label>
       <label className="field"><span>اسم اللينك بالإنجليزي</span><input className="input ltr" name="slug" value={slug} onChange={(e) => setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))} placeholder="mona" required />
-        <small>هيدخل من: <bdi className="ltr">{typeof location === 'undefined' ? '' : location.host}/{slug || 'mona'}</bdi></small></label>
+        <small>هيدخل من: <bdi className="ltr">{typeof location === 'undefined' ? '' : siteOrigin(location.origin).replace(/^https?:\/\//, '')}/{slug || 'mona'}</bdi></small></label>
       <label className="field"><span>رقم التليفون</span><input className="input ltr" name="phone" type="tel" defaultValue={m?.phone} placeholder="01" required /><small>ده اللي هيدخل بيه</small></label>
       <label className="check"><input type="checkbox" name="sees_all" defaultChecked={m?.sees_all} />يشوف كل الإعلانات، مش بتاعته بس</label>
       <Msg s={s} />
@@ -34,7 +35,7 @@ function Inner({ m, close }: { m?: Staff; close: () => void }) {
 }
 export function CopyLink({ path, label = 'انسخ اللينك' }: { path: string; label?: string }) {
   const [ok, set] = useState(false);
-  return <button className="btn s" onClick={async () => { await navigator.clipboard.writeText(location.origin + path); set(true); setTimeout(() => set(false), 2000); }}><Copy size={17} />{ok ? 'اتنسخ' : label}</button>;
+  return <button className="btn s" onClick={async () => { await navigator.clipboard.writeText(siteOrigin(location.origin) + path); set(true); setTimeout(() => set(false), 2000); }}><Copy size={17} />{ok ? 'اتنسخ' : label}</button>;
 }
 export function Toggle({ id, active, what }: { id: string; active: boolean; what: 'staff' | 'account' }) {
   const [busy, go] = useTransition();

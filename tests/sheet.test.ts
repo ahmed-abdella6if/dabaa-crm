@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { matchCampaign, type AdLite } from '../lib/match.ts';
 import { parseCsv, parseFile } from '../lib/sheet.ts';
-import { badPhoneIn, money, nameBase, normalizePhone, parseAmount, phoneIn, withoutPhone } from '../lib/text.ts';
+import { badPhoneIn, money, nameBase, normalizePhone, parseAmount, phoneIn, siteOrigin, withoutPhone } from '../lib/text.ts';
 
 const ad = (p: Partial<AdLite>): AdLite => ({ id: '1', number: 700, name: 'x', caption: null, client_phone: null, ad_account_id: null, done: false, ...p });
 const m = (name: string, ads: AdLite[]) => matchCampaign({ name, ad_account_id: 'A' }, ads);
@@ -89,4 +89,11 @@ test('الميزانية والتواريخ: اللي مش مكتوب بوضوح
   assert.deepEqual(s.rows.map((r) => [r.name, r.budget, r.budget_type, r.starts_on, r.ends_on]), [
     ['a', null, null, null, null], ['b', 1500, 'lifetime', '2026-12-20', '2026-12-25'], ['c', null, null, null, null],
     ['d', 150, 'daily', '2026-12-18', '2026-12-28'], ['e', null, null, null, null]]);
+});
+
+test('اللينكات بدومين الشركة حتى من لينك فيرسل القديم', () => {
+  const site = 'https://www.aldab3marketingagency.com';
+  assert.equal(siteOrigin('https://dabaa-crm.vercel.app'), site);
+  assert.equal(siteOrigin(site), site);
+  assert.equal(siteOrigin('http://localhost:3210'), 'http://localhost:3210');
 });
