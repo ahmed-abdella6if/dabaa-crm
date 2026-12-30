@@ -1,9 +1,9 @@
 // أدوات كلود. كله بصلاحية ضبع نفسه (RLS)، فبرايفت خالد مقفول من الداتابيز مش من هنا.
 // مفيش هنا مسح ولا باسوردات ولا موظفين: دول من الموقع بس.
-import { adCampaigns, accounts, byAccount, counts, daily, entries, listAds, privateEntries, privateLeft, spendBoard, summary } from './data.ts';
+import { adCampaigns, accounts, byAccount, counts, daily, entries, listAds, pendingNotes, privateEntries, privateLeft, spendBoard, summary } from './data.ts';
 import type { Q } from './db.ts';
 import { autolink, claimNew, ingest } from './ingest.ts';
-import { isId, moveCampaign, type State, type Who, writeAd, writeEntry, writeLink } from './ops.ts';
+import { isId, moveCampaign, type State, type Who, writeAd, writeEntry, writeLink, writeNote } from './ops.ts';
 import { oursCampaigns } from './ours.ts';
 import { ingestPrivate, privateCampaigns } from './private-sheet.ts';
 import { parseCsv, SheetError } from './sheet.ts';
@@ -42,6 +42,7 @@ export const TOOLS = [
   read('get_ad', 'كل تفاصيل إعلان واحد: الفلوس والأيام واللينكات والتبديلات وحملاته على ميتا.', { number: n('رقم التفعيلة') }, ['number']),
   read('staff_report', 'كل واحد في الفريق سجل كام إعلان ومكسبهم كام في الشهر.', { month }),
   read('spend_alerts', 'نتائج الصرف دلوقتي: اللي لازم يتقفل، اللي قرب يخلص، اللي محولش، والحملات الشغالة اللي مش متسجلة.'),
+  read('pending_notes', 'ملاحظات الموظفين على الإعلانات اللي ضبع لسه مراجعهاش. المراجعة نفسها من الداشبورد.'),
   read('search_campaigns', 'حملات ميتا من الشيت: الصرف والنتائج ومربوطة بإيه. منها campaign_id اللي بيتبعت لـ link_campaign و fix_campaign_phone.', { search: s('جزء من الاسم أو رقم العميل'), running: { type: 'boolean' }, unlinked: { type: 'boolean', description: 'اللي مش مربوطة بس' } }),
   read('list_entries', 'سطور الالتزامات أو التحويش أو إعلاناتنا في الشهر.', { kind: { type: 'string', enum: ['obligations', 'savings', 'ours'] }, month }, ['kind']),
   read('my_private', 'برايفت ضبع: إعلاناته وتحويلاته والباقي، وشيت حملاته الخاصة. مش داخل في حسابات الشركة.', { month }),
@@ -53,6 +54,7 @@ export const TOOLS = [
   write('add_ad', 'يسجل إعلان عميل جديد.', { ...AD, post_url: s('لينك البوست') }, ['name', 'client_phone', 'client_type', 'net', 'days', 'ad_account', 'post_url']),
   write('update_ad', 'يعدّل بيانات إعلان. ابعت اللي هيتغير بس. اللينك من add_ad_link.', { number: n('رقم التفعيلة'), ...AD }, ['number']),
   write('add_ad_link', 'لينك بوست جديد للإعلان. القديم بيفضل في السجل.', { number: n('رقم التفعيلة'), url: s('اللينك') }, ['number', 'url']),
+  write('add_note', 'يكتب ملاحظة على إعلان.', { number: n('رقم التفعيلة'), note: s('الملاحظة') }, ['number', 'note']),
   write('link_campaign', 'يربط حملة من ميتا بإعلان عميل، أو يعلّمها إعلاناتنا أو برايفت.', { campaign_id: s('من search_campaigns'), target: s('رقم التفعيلة، أو ours، أو private') }, ['campaign_id', 'target']),
   write('fix_campaign_phone', 'يصلّح رقم العميل على حملة مش مربوطة، فتتربط بإعلانه لوحدها.', { campaign_id: s('من search_campaigns'), phone: s('الرقم الصح') }, ['campaign_id', 'phone']),
   write('save_entry', 'يسجل أو يعدّل سطر: التزام، تحويش، صرف على إعلاناتنا، أو برايفت ضبع. للتعديل ابعت id واللي هيتغير بس.', {
@@ -99,9 +101,9 @@ const reads: Record<string, (q: Q, a: Args) => Promise<unknown>> = {
     return { totals: t, dab3_totals: { ads: mine, net, spent }, shown: ads.length, ads };
   },
   async get_ad(q, a) {
-    const { id, ad_account_id, created_by, owner_id, shots, reviews, swaps, ...ad } = await findAd(q, a.number);
+    const { id, ad_account_id, created_by, owner_id, for: _, notes, shots, reviews, swaps, ...ad } = await findAd(q, a.number);
     const names = reviews.length ? await q<{ name: string }>('select name from app.members where id::text in (select jsonb_array_elements_text($1::text::jsonb))', [JSON.stringify(reviews)]) : [];
-    return { ...ad, for_dab3: !!owner_id, reviewed_by: names.map((x) => x.name), screenshots: shots.map((x) => x.kind), previous_ads: swaps.map(({ day, name, spend, post_url }) => ({ replaced_on: day, name, spend, post_url })), campaigns: await adCampaigns(q, id) };
+    return { ...ad, for_dab3: !!owner_id, notes: notes.map((x) => ({ note: x.body, by: x.by, at: x.at, reviewed_by: x.reviews.map((r) => r.name) })), reviewed_by: names.map((x) => x.name), screenshots: shots.map((x) => x.kind), previous_ads: swaps.map(({ day, name, spend, post_url }) => ({ replaced_on: day, name, spend, post_url })), campaigns: await adCampaigns(q, id) };
   },
   staff_report: (q, a) => q(`select m.name, m.role, m.active, count(v.id)::int as ads, coalesce(sum(v.transferred),0)::float8 as transferred, coalesce(sum(v.profit),0)::float8 as profit,
     coalesce(sum(v.over),0)::float8 as spent_over_net, count(v.id) filter (where v.status='waiting')::int as waiting_withdrawal
@@ -110,6 +112,7 @@ const reads: Record<string, (q: Q, a: Args) => Promise<unknown>> = {
     const b = await spendBoard(q);
     return { must_close: b.close, near_end: b.near, not_paid: b.unpaid, unregistered_campaigns: b.loose, spent_over_net_total: b.over, last_uploads: b.uploads };
   },
+  pending_notes: (q) => pendingNotes(q),
   async search_campaigns(q, a) {
     const t = String(a.search ?? '').trim();
     return q(`select c.id as campaign_id, c.name, a.name as ad_account, c.running, c.spend::float8 as spend, c.results::float8 as results, c.result_type, coalesce(c.phone_fix, c.phone) as client_phone,
@@ -164,6 +167,11 @@ const writes: Record<string, (q: Q, a: Args, me: Who, dry: boolean) => Promise<D
     const ad = await findAd(q, a.number);
     must(await writeLink(q, ad.id, String(a.url ?? '')));
     return { text: `لينك جديد لتفعيلة ${ad.number} (${ad.name}): ${a.url}. القديم هيفضل في السجل` };
+  },
+  async add_note(q, a) {
+    const ad = await findAd(q, a.number), note = String(a.note ?? '').trim();
+    must(await writeNote(q, ad.id, note));
+    return { text: `ملاحظة على تفعيلة ${ad.number} (${ad.name}): ${note}` };
   },
   async link_campaign(q, a, me) {
     const c = await campaign(q, a.campaign_id), t = String(a.target ?? '').trim();

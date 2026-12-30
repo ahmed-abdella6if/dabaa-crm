@@ -2,13 +2,15 @@ import type { Q } from './db.ts';
 
 export type Shot = { id: string; kind: string };
 export type Swap = { id: string; day: string; name: string; caption: string | null; post_url: string | null; spend: number; stop_shot: string | null; act_shot: string | null };
+export type AdFor = 'client' | 'dab3' | 'khaled';
 export type Ad = {
   id: string; number: number; name: string; client_phone: string | null; caption: string | null; client_type: 'new' | 'old';
   transferred: number | null; net: number; spend: number | null; days: number; start_date: string; stopped_on: string | null;
   ad_account_id: string | null; account_name: string | null; created_by: string; created_by_name: string;
   status: 'active' | 'waiting' | 'done'; remaining: number; over: number; profit: number | null;
-  /** إعلان تبع ضبع: بالصافي بس وبره حسابات الشركة. null = إعلان عميل */
-  owner_id: string | null;
+  /** إعلان تبع ضبع أو خالد: بالصافي بس وبره حسابات الشركة. null = إعلان عميل */
+  owner_id: string | null; for: AdFor;
+  notes: { id: string; body: string; at: string; by: string; by_id: string; reviews: { id: string; name: string }[] }[];
   post_url: string | null; swaps: Swap[];
   /** اللينكات القديمة، الأحدث الأول. الحالي في post_url */
   links: { url: string; day: string; by: string | null }[]; link_day: string | null; link_by: string | null;
@@ -18,6 +20,10 @@ export type Ad = {
 const AD = `select v.id, v.number, v.name, v.client_phone, v.caption, v.client_type, v.transferred, v.net, v.spend, v.days,
   v.start_date::text as start_date, v.stopped_on::text as stopped_on, v.ad_account_id, v.account_name, v.created_by, v.created_by_name,
   v.status, v.remaining, v.over, v.profit, v.post_url, v.owner_id,
+  case when v.owner_id is null then 'client' when v.owner_id = app.partner('net') then 'dab3' else 'khaled' end as for,
+  coalesce((select json_agg(json_build_object('id', n.id, 'body', n.body, 'at', to_char(n.at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), 'by', app.member_name(n.created_by), 'by_id', n.created_by,
+      'reviews', coalesce((select json_agg(json_build_object('id', r.member_id, 'name', app.member_name(r.member_id)) order by r.at) from app.note_reviews r where r.note_id = n.id), '[]'::json)) order by n.at desc)
+    from app.ad_notes n where n.ad_id = v.id), '[]') as notes,
   coalesce((select json_agg(f) from (select distinct on (kind) id, kind from app.files where ad_id = v.id
       -- بعد التبديل، التفعيل القديم بيروح لسجل القديم
       and (kind <> 'activation' or created_at >= coalesce((select max(at) from app.ad_swaps where ad_id = v.id), '-infinity'))
@@ -107,7 +113,14 @@ export const entries = (q: Q, kind: 'ours' | 'obligations' | 'savings' | 'privat
     (select f.id from app.files f where f.private_entry_id=t.id order by created_at desc limit 1) as shot from app.private_entries t`,
 }[kind] + ` where ${inMonth('date')} order by date desc, created_at desc`, [month]);
 
-/** برايفت ضبع: اللي كتبه بنفسه + إعلاناته اللي الموظفين سجلوها */
+export type PendingNote = { id: string; body: string; at: string; by: string; ad_id: string; ad_name: string; number: number; reviewed_by: string[] };
+/** الملاحظات اللي الشريك ده لسه مراجعهاش بنفسه. اللي كتبها هو مش محتاج يراجعها */
+export const pendingNotes = (q: Q) => q<PendingNote>(`select n.id, n.body, to_char(n.at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as at, app.member_name(n.created_by) as by,
+  v.id as ad_id, v.name as ad_name, v.number, coalesce((select json_agg(app.member_name(r.member_id)) from app.note_reviews r where r.note_id = n.id), '[]') as reviewed_by
+  from app.ad_notes n join app.ads_v v on v.id = n.ad_id
+  where n.created_by <> app.me() and not exists (select 1 from app.note_reviews r where r.note_id = n.id and r.member_id = app.me()) order by n.at desc limit 100`);
+
+/** البرايفت: اللي الشريك كتبه بنفسه + إعلاناته اللي الموظفين سجلوها */
 export async function privateEntries(q: Q, month: string | null): Promise<Entry[]> {
   const ads = await q<Entry>(`select id, name, start_date::text as date, net, null as transferred, null as spent, id as ad_id, number, true as auto, created_by_name as by, spend,
     (select f.id from app.files f where f.ad_id = v.id and f.kind = 'activation' order by created_at desc limit 1) as shot

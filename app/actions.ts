@@ -6,7 +6,7 @@ import { hashPassword, newToken, sha256 } from '@/lib/crypto';
 import { asMember, asSystem } from '@/lib/db';
 import { autolink, ingest, claimNew } from '@/lib/ingest';
 import { sheetAccounts } from '@/lib/data';
-import { isId, link, MAX, moveCampaign, type State, str, writeAd, writeEntry, writeLink } from '@/lib/ops';
+import { isId, link, MAX, moveCampaign, type State, str, writeAd, writeEntry, writeLink, writeNote } from '@/lib/ops';
 import { addOursAccount, oursAccounts } from '@/lib/ours';
 import { ingestPrivate } from '@/lib/private-sheet';
 import { parseFile, SheetError } from '@/lib/sheet';
@@ -99,6 +99,26 @@ export async function toggleReview(id: string) {
     const gone = await q('delete from app.ad_reviews where ad_id=$1 and member_id=app.me() returning 1', [id]);
     if (!gone.length) await q('insert into app.ad_reviews (ad_id) values ($1)', [id]);
   });
+  done();
+}
+
+/** ملاحظة على الإعلان. بتطلع في الداشبورد عند ضبع وخالد لحد ما كل واحد يراجعها */
+export async function addNote(adId: string, body: string): Promise<State> {
+  const me = await auth.requireMember();
+  const [a] = isId(adId) ? await auth.run((q) => q<{ created_by: string }>('select created_by from app.ads where id = $1', [adId])) : [];
+  if (!a || (me.role !== 'admin' && a.created_by !== me.id)) return { error: 'مش مسموحلك تكتب على الإعلان ده.' };
+  const s = await auth.run((q) => writeNote(q, adId, body));
+  if (!s.error) done();
+  return s;
+}
+export async function reviewNote(id: string) {
+  await auth.requireAdmin();
+  if (isId(id)) await auth.run((q) => q('insert into app.note_reviews (note_id) select id from app.ad_notes where id = $1 on conflict do nothing', [id]));
+  done();
+}
+export async function deleteNote(id: string) {
+  await auth.requireMember();
+  if (isId(id)) await auth.run((q) => q('delete from app.ad_notes where id = $1', [id]));
   done();
 }
 

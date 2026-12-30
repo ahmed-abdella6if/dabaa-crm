@@ -15,6 +15,6 @@ export default async function Page({ searchParams }: { searchParams: SP }) {
     const post = POST_PREFIX.test(d.camp.name), text = withoutPhone(d.camp.name.replace(POST_PREFIX, '')).replace(/^["“”\s]+|["“”\s]+$/g, '');
     pre = { campaign: d.camp.id, title: d.camp.name, name: text.slice(0, 60) || 'إعلان', phone: d.camp.phone ?? '', caption: post ? text : '', account: d.camp.ad_account_id };
   }
-  return <><div className="top"><h1>إعلان جديد</h1></div>{d.acc.length ? <AdForm dab3={me.role === 'staff' || me.private_kind === 'net'} key={pre?.campaign} accounts={d.acc} today={cairoToday()} pre={pre} />
+  return <><div className="top"><h1>إعلان جديد</h1></div>{d.acc.length ? <AdForm who={me.role === 'staff' ? 'staff' : me.private_kind === 'net' ? 'dab3' : 'khaled'} key={pre?.campaign} accounts={d.acc} today={cairoToday()} pre={pre} />
     : <Empty>{me.role === 'admin' ? <>ضيف حساب إعلاني الأول من <Link className="b" href="/app/team">صفحة الفريق</Link>.</> : 'الإدارة لسه مضافتش حسابات إعلانية.'}</Empty>}</>;
 }

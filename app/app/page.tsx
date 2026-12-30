@@ -2,9 +2,10 @@ import Link from 'next/link';
 import { Plus, Search } from 'lucide-react';
 import { AdCard } from '@/components/ad';
 import { Empty, Period, readMonth, type SP } from '@/components/bits';
+import { NotesInbox } from '@/components/notes';
 import { DayChart } from '@/components/chart';
 import { requireMember } from '@/lib/auth';
-import { admins, byAccount, counts, daily, listAds, summary } from '@/lib/data';
+import { admins, byAccount, counts, daily, listAds, pendingNotes, summary } from '@/lib/data';
 import { asMember } from '@/lib/db';
 import { cairoToday, money } from '@/lib/text';
 
@@ -16,7 +17,7 @@ export default async function Page({ searchParams }: { searchParams: SP }) {
   const d = await asMember(me.id, async (q) => ({
     c: await counts(q), admins: await admins(q),
     ads: tab === 'dash' ? [] : await listAds(q, tab === 'search' ? { search } : tab === 'today' ? { day: today } : tab === 'all' ? { month } : { status: tab }),
-    dash: tab === 'dash' ? { s: await summary(q, month), acc: await byAccount(q, month), days: month ? await daily(q, month) : [] } : null,
+    dash: tab === 'dash' ? { s: await summary(q, month), acc: await byAccount(q, month), days: month ? await daily(q, month) : [], notes: await pendingNotes(q) } : null,
   }));
   const tabs = [...(admin ? [['dash', 'الداش بورد']] : []), ['active', `نشط (${d.c.active})`], ['waiting', `منتظر السحب (${d.c.waiting})`], ['today', `اليوم (${d.c.today})`], ['all', 'كل الإعلانات']];
   return <>
@@ -36,7 +37,7 @@ export default async function Page({ searchParams }: { searchParams: SP }) {
   </>;
 }
 
-function Dash({ s, acc, days, c, month }: { s: Awaited<ReturnType<typeof summary>>; acc: Awaited<ReturnType<typeof byAccount>>; days: Awaited<ReturnType<typeof daily>>; c: Awaited<ReturnType<typeof counts>>; month: string | null }) {
+function Dash({ s, acc, days, c, month, notes }: { notes: Awaited<ReturnType<typeof pendingNotes>>; s: Awaited<ReturnType<typeof summary>>; acc: Awaited<ReturnType<typeof byAccount>>; days: Awaited<ReturnType<typeof daily>>; c: Awaited<ReturnType<typeof counts>>; month: string | null }) {
   const top = Math.max(1, ...acc.map((a) => a.transferred)), people = s.new_count + s.old_count;
   const len = month ? new Date(Date.UTC(+month.slice(0, 4), +month.slice(5, 7), 0)).getUTCDate() : 0;
   return <>
@@ -53,6 +54,7 @@ function Dash({ s, acc, days, c, month }: { s: Awaited<ReturnType<typeof summary
       <Link href="/app/spend" className={c.unpaid ? 'hot' : ''}><b>{c.unpaid}</b><span>شغالين والعميل محولش</span></Link>
       <Link href="/app?tab=waiting"><b>{c.waiting}</b><span>خلصوا ومستنيين اسكرين السحب</span></Link>
     </div>
+    <NotesInbox notes={notes} />
     <div className="cols">
       <section className="card">{month ? <><h2>مكسب كل يوم</h2>{days.length ? <DayChart data={days} days={len} /> : <Empty>مفيش إعلانات في الشهر ده.</Empty>}</> : <><h2>من الأول</h2><p className="muted">{s.count} إعلان، حولوا {money(s.transferred)}، ومكسبهم {money(s.profit)}.</p></>}</section>
       <div className="stack" style={{ gap: 18 }}>

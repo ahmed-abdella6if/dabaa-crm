@@ -12,8 +12,8 @@ import { clientBoard } from '../lib/client.ts';
 import { ingestPrivate, privateCampaigns } from '../lib/private-sheet.ts';
 import { callTool, claudeOwner, TOOLS, type Ctx } from '../lib/claude.ts';
 import { addOursAccount, oursAccounts, oursCampaigns } from '../lib/ours.ts';
-import { writeAd } from '../lib/ops.ts';
-import { adCampaigns, byAccount, counts, privateEntries, privateLeft, spendBoard, summary, listAds, sheetAccounts } from '../lib/data.ts';
+import { writeAd, writeNote } from '../lib/ops.ts';
+import { adCampaigns, byAccount, counts, pendingNotes, privateEntries, privateLeft, spendBoard, summary, listAds, sheetAccounts } from '../lib/data.ts';
 
 let db: Backend, dab3: string, khaled: string, mona: string, mido: string, acc: string;
 const as = <T>(id: string, fn: (q: Q) => Promise<T>) => asMember(id, fn, db);
@@ -686,7 +686,7 @@ test('إعلان تبع ضبع: صافي بس، بره حسابات الشركة
   const [m0, k0, left0, c0] = [await month(dab3), await month(khaled), await as(dab3, privateLeft), await as(dab3, counts)];
   assert.match((await save({ for: 'client' })).error!, /محول/); // إعلان العميل لسه لازم محول
   assert.match((await save({ for: 'dab3', net: '' })).error!, /الصافي/);
-  assert.match((await save({ for: 'dab3' }, { id: khaled, role: 'admin', private_kind: 'balance' })).error!, /ضبع نفسه/);
+  assert.match((await save({ for: 'dab3' }, { id: khaled, role: 'admin', private_kind: 'balance' })).error!, /صاحبه نفسه/);
   const id = (await save({ for: 'dab3', transferred: '5000' })).id!; // حتى لو المحول اتبعت، مبيتسجلش
   const seen = async (who: string) => (await as(who, (q) => listAds(q, { id }))).length;
   assert.deepEqual([await seen(dab3), await seen(mona), await seen(khaled), await seen(mido)], [1, 1, 0, 0]);
@@ -706,7 +706,7 @@ test('إعلان تبع ضبع: صافي بس، بره حسابات الشركة
   }
   const co = await addAd(mona, 'شركة لضبع', 1300, 1000, { start: '2025-04-01' });
   await denied(as(khaled, (q) => q('update app.ads set transferred = null, owner_id = $2 where id = $1', [co.id, dab3])));
-  await denied(as(mona, (q) => q(`insert into app.ads (name, client_type, net, days, owner_id) values ('x','new',1,1,$1)`, [khaled])));
+  await denied(as(mona, (q) => q(`insert into app.ads (name, client_type, net, days, owner_id) values ('x','new',1,1,$1)`, [mido])));
   // حملته بتتربط برقم العميل، والعميل يشوفه، والشريك ميشوفش الحملة
   await sys((q) => q('update app.ads set start_date = app.today() where id = $1', [id]));
   await sys((q) => ingest(q, parseCsv('Campaign name,Campaign delivery,Amount spent (EGP)\nحملة_ضبع 01088000111,active,790'), acc, 'site', null));
@@ -733,4 +733,50 @@ test('إعلان تبع ضبع: صافي بس، بره حسابات الشركة
   assert.equal(await seen(khaled), 1);
   assert.equal(await as(dab3, privateLeft), left0);
   await sys((q) => q('update app.members set sees_all = false where id = $1', [mido]));
+});
+
+test('إعلان تبع خالد: زي ضبع بالظبط، وضبع ميشوفوش، ولا كلود', async () => {
+  const staff = { id: mona, role: 'staff' as const, private_kind: 'net' as const };
+  const f = (who: string) => { const x = new FormData(); for (const [k, v] of Object.entries({ for: who, name: 'بتاع_خالد', client_phone: '01088000999', client_type: 'old', net: '600', days: '3', start_date: '2025-06-01',
+    ad_account_id: acc, post_url: 'https://x.test/kh', note: 'ملاحظة_خالد' })) x.set(k, v); return x; };
+  const [s0, l0] = [await as(dab3, (q) => summary(q, '2025-06')), await as(dab3, privateLeft)];
+  const { id } = await as(mona, (q) => writeAd(q, staff, f('khaled')));
+  const get = async (who: string) => (await as(who, (q) => listAds(q, { id: id! })))[0];
+  assert.deepEqual([(await get(khaled)).owner_id, (await get(khaled)).for, (await get(mona)).for, await get(dab3)], [khaled, 'khaled', 'khaled', undefined]);
+  assert.deepEqual((await as(khaled, (q) => privateEntries(q, '2025-06'))).map((e) => [e.name, e.net, e.transferred]), [['بتاع_خالد', 600, null]]);
+  assert.deepEqual([await as(dab3, (q) => summary(q, '2025-06')), await as(dab3, privateLeft)], [s0, l0]);
+  assert.equal((await as(dab3, (q) => q('update app.ads set net = 1 where id = $1 returning id', [id]))).length, 0);
+  assert.match((await as(dab3, (q) => writeAd(q, { id: dab3, role: 'admin', private_kind: 'net' }, f('khaled')))).error!, /صاحبه نفسه/);
+  for (const [n, a] of [['search_ads', { search: '01088000999' }], ['pending_notes', {}], ['my_private', { month: 'all' }]] as const)
+    assert.ok(!(await callTool(n, a, claude())).includes('_خالد'), n);
+  // ملاحظته توصل خالد بس
+  const has = async (who: string) => (await as(who, pendingNotes)).some((n) => n.body === 'ملاحظة_خالد');
+  assert.deepEqual([await has(khaled), await has(dab3)], [true, false]);
+});
+
+test('الملاحظات: تفضل عند كل شريك لحد ما يراجعها بنفسه', async () => {
+  const { id, number } = await addAd(mona, 'عليه ملاحظة', 1300, 1000);
+  const note = (who: string, t: string) => as(who, (q) => writeNote(q, id, t));
+  const mine = async (who: string) => (await as(who, pendingNotes)).filter((n) => n.ad_id === id).map((n) => [n.body, n.reviewed_by]);
+  const review = (who: string, n: string) => as(who, (q) => q('insert into app.note_reviews (note_id) values ($1)', [n]));
+  assert.match((await note(mona, '  ')).error!, /اكتب/);
+  const n = (await note(mona, 'العميل باقي له 500')).id!;
+  assert.deepEqual([await mine(dab3), await mine(khaled)], [[['العميل باقي له 500', []]], [['العميل باقي له 500', []]]]);
+  await review(dab3, n);
+  assert.deepEqual([await mine(dab3), await mine(khaled)], [[], [['العميل باقي له 500', ['dab3']]]]);
+  await denied(review(mona, n)); // الموظف ميراجعش مكانهم
+  await denied(as(dab3, (q) => q('insert into app.note_reviews (note_id, member_id) values ($1,$2)', [n, khaled])));
+  // بعد المراجعة متتمسحش، وقبلها اللي كتبها بس يمسحها
+  const del = (who: string, x: string) => as(who, async (q) => (await q('delete from app.ad_notes where id = $1 returning id', [x])).length);
+  assert.equal(await del(mona, n), 0);
+  const n2 = (await note(mona, 'غلط')).id!;
+  assert.deepEqual([await del(mido, n2), await del(khaled, n2), await del(mona, n2)], [0, 0, 1]);
+  await review(khaled, n);
+  assert.deepEqual([await mine(khaled), (await as(mona, (q) => listAds(q, { id })))[0].notes.map((x) => x.reviews.map((r) => r.name))], [[], [['dab3', 'khaled']]]);
+  await assert.rejects(as(mido, (q) => q(`insert into app.ad_notes (ad_id, body) values ($1,'x')`, [id])), /row-level/);
+  // ملاحظة من شريك توصل التاني بس
+  await note(khaled, 'من خالد');
+  assert.deepEqual([(await mine(dab3)).length, (await mine(khaled)).length], [1, 0]);
+  assert.match(await tool('add_note', { number, note: 'من كلود' }), /معاينة/);
+  assert.equal((await as(mona, (q) => listAds(q, { id })))[0].notes.length, 2);
 });

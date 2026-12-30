@@ -4,8 +4,8 @@ import { useRouter } from 'next/navigation';
 import { useRef, useState, useTransition } from 'react';
 import { Check, Circle, Copy, ExternalLink, MessageCircle, Pencil, Plus, RefreshCw, Trash2, Undo2 } from 'lucide-react';
 import { addLink, deleteAd, finishAd, saveAd, swapAd, toggleReview, undoSwap } from '@/app/actions';
-import type { Ad } from '@/lib/data';
-import { dayLabel, days, money, parseAmount, siteOrigin, waPhone } from '@/lib/text';
+import type { Ad, AdFor } from '@/lib/data';
+import { dayLabel, days, FOR, money, parseAmount, siteOrigin, waPhone } from '@/lib/text';
 import { Drop, Pick, sendShot, View } from './shots';
 
 type Me = { id: string; admin: boolean };
@@ -50,7 +50,7 @@ export function Shots({ ad, editable, replace }: { ad: Ad; editable: boolean; re
   return <>
     <div className="shots">{SHOTS.map(([k, t]) => {
       const s = ad.shots.find((x) => x.kind === k);
-      if (k === 'transfer' && ad.owner_id && !s) return null; // تبع ضبع: مفيش محول
+      if (k === 'transfer' && ad.owner_id && !s) return null; // تبع ضبع أو خالد: مفيش محول
       return <div key={k} className="stack-s">{s ? <View id={s.id} label={t} /> : editable && !(k === 'withdrawal' && ad.status !== 'done') ? <Drop kind={k} target={ad.id} label={`ضيف ${t}`} /> : <div className="shot muted" style={{ cursor: 'default' }}>{k === 'withdrawal' ? 'السحب لما يخلص' : `مفيش ${t}`}</div>}
         {s && replace && editable && <Drop kind={k} target={ad.id} label="غيّرها" name={`غيّر ${t}`} />}</div>;
     })}</div>
@@ -204,7 +204,7 @@ export function AdCard({ ad, me, admins }: { ad: Ad; me: Me; admins: Admins }) {
   const mine = me.admin || ad.created_by === me.id;
   return (
     <article className="card ad">
-      <div className="row between wrap"><span className="row wrap"><Status ad={ad} />{ad.swaps.length > 0 && <span className="pill">اتبدّل</span>}{ad.owner_id && <span className="pill new">تبع ضبع</span>}</span><span className={`pill ${ad.client_type === 'new' ? 'new' : ''}`}>{ad.client_type === 'new' ? 'عميل جديد' : 'عميل قديم'}</span></div>
+      <div className="row between wrap"><span className="row wrap"><Status ad={ad} />{ad.swaps.length > 0 && <span className="pill">اتبدّل</span>}{ad.owner_id && <span className="pill new">{FOR[ad.for]}</span>}{ad.notes.length > 0 && <span className="pill waiting">ملاحظة</span>}</span><span className={`pill ${ad.client_type === 'new' ? 'new' : ''}`}>{ad.client_type === 'new' ? 'عميل جديد' : 'عميل قديم'}</span></div>
       <div><h3><Link href={`/app/ads/${ad.id}`}>{ad.name}</Link></h3>
         <p className="muted small">تفعيلة {ad.number} · {dayLabel(ad.start_date)}{ad.account_name && <> · <bdi>{ad.account_name}</bdi></>} · {ad.created_by_name}</p></div>
       <Shots ad={ad} editable={mine} />
@@ -217,7 +217,7 @@ export function AdCard({ ad, me, admins }: { ad: Ad; me: Me; admins: Admins }) {
 }
 
 export type Prefill = { campaign: string; title: string; name: string; phone: string; caption: string; account: string };
-export function AdForm({ ad, accounts, today, pre, dab3 }: { ad?: Ad; dab3: boolean; pre?: Prefill; accounts: { id: string; name: string }[]; today: string }) {
+export function AdForm({ ad, accounts, today, pre, who }: { ad?: Ad; who: 'staff' | 'dab3' | 'khaled'; pre?: Prefill; accounts: { id: string; name: string }[]; today: string }) {
   const r = useRouter();
   const [st, set] = useState<{ busy?: boolean; err?: string; ok?: boolean }>({});
   const [act, setAct] = useState<File | null>(null);
@@ -225,7 +225,9 @@ export function AdForm({ ad, accounts, today, pre, dab3 }: { ad?: Ad; dab3: bool
   const [savedId, setSavedId] = useState(ad?.id ?? '');
   const [t, setT] = useState(ad?.transferred == null ? '' : String(ad.transferred));
   const [n, setN] = useState(ad ? String(ad.net) : '');
-  const [own, setOwn] = useState(!!ad?.owner_id);
+  const [whose, setWhose] = useState<AdFor>(ad?.for ?? 'client');
+  const own = whose !== 'client'; // صافي بس، من غير محول
+  const choices: AdFor[] = who === 'staff' ? ['client', 'dab3', 'khaled'] : ['client', who];
   const tv = parseAmount(t), nv = parseAmount(n);
   return (
     <form className="card stack" style={{ maxWidth: 720 }} onChange={() => st.ok && set({})} onSubmit={async (e) => {
@@ -243,10 +245,9 @@ export function AdForm({ ad, accounts, today, pre, dab3 }: { ad?: Ad; dab3: bool
       } catch (x: any) { set({ err: x?.message?.includes('الصورة') || x?.message?.includes('اسكرين') ? `الإعلان اتحفظ، بس ${x.message}` : 'محفظش. اتأكد من النت وجرب تاني.' }); }
     }}>
       {pre && <><input type="hidden" name="campaign" value={pre.campaign} /><p className="alert k">هيتربط بحملة: <bdi>{pre.title}</bdi></p></>}
-      {dab3 && <div className="field"><span>الإعلان ده لمين؟</span><div className="seg" role="radiogroup" aria-label="الإعلان ده لمين؟">
-        <label><input type="radio" name="for" value="client" checked={!own} onChange={() => setOwn(false)} />إعلان عميل</label>
-        <label><input type="radio" name="for" value="dab3" checked={own} onChange={() => setOwn(true)} />تبع ضبع</label></div>
-        {own && <small>اكتب الصافي بس. مش هيدخل في حسابات الشركة، ومش هيشوفه غير ضبع واللي سجله.</small>}</div>}
+      <div className="field"><span>الإعلان ده لمين؟</span><div className="seg" role="radiogroup" aria-label="الإعلان ده لمين؟">
+        {choices.map((k) => <label key={k}><input type="radio" name="for" value={k} checked={whose === k} onChange={() => setWhose(k)} />{FOR[k]}</label>)}</div>
+        {own && <small>اكتب الصافي بس. مش هيدخل في حسابات الشركة، ومش هيشوفه غير {whose === 'dab3' ? 'ضبع' : 'خالد'} واللي سجله.</small>}</div>
       <label className="field"><span>اسم الحملة</span><input className="input" name="name" defaultValue={ad?.name ?? pre?.name} required maxLength={200} /><small>زي ما هو على Ads Manager</small></label>
       <label className="field"><span>رقم تليفون العميل</span><input className="input ltr" name="client_phone" type="tel" inputMode="tel" placeholder="01" defaultValue={ad?.client_phone ?? pre?.phone ?? ''} required /><small>عشان يتابع إعلانه بيه</small></label>
       <label className="field"><span>كابشن الإعلان</span><textarea className="input" name="caption" defaultValue={ad?.caption ?? pre?.caption ?? ''} rows={3} /><small>انسخه من البوست زي ما هو. الموقع بيعرف بيه الحملة في الشيت.</small></label>
@@ -265,6 +266,7 @@ export function AdForm({ ad, accounts, today, pre, dab3 }: { ad?: Ad; dab3: bool
       </div>
       <label className="field"><span>الحساب الإعلاني</span><select className="input" name="ad_account_id" defaultValue={ad?.ad_account_id ?? pre?.account ?? ''} required>
         <option value="" disabled>اختار الحساب</option>{accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
+      {!ad && <label className="field"><span>ملاحظات</span><textarea className="input" name="note" rows={2} maxLength={1000} placeholder="مثلًا: العميل باقي له 500" /><small>مش لازم. لو كتبت حاجة هتوصل {whose === 'dab3' ? 'لضبع يراجعها' : whose === 'khaled' ? 'لخالد يراجعها' : 'لضبع وخالد يراجعوها'}.</small></label>}
       {!ad && <div className="grid2"><Pick label="اسكرين التفعيل" file={act} onPick={setAct} />{!own && <Pick label="اسكرين التحويل" file={tr} onPick={setTr} />}</div>}
       {ad && ad.status !== 'done' && <label className="check"><input type="checkbox" name="stopped" defaultChecked={!!ad.stopped_on} />الإعلان وقف قبل ميعاده</label>}
       {ad?.status === 'done' && ad.stopped_on && <input type="hidden" name="stopped" value="on" />}
