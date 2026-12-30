@@ -10,7 +10,8 @@ import { invited, inviteAdmin, usePasswordLink } from '../lib/invite.ts';
 import { requestText } from '../lib/text.ts';
 import { clientBoard } from '../lib/client.ts';
 import { ingestPrivate, privateCampaigns } from '../lib/private-sheet.ts';
-import { adCampaigns, listAds, sheetAccounts } from '../lib/data.ts';
+import { addOursAccount, oursAccounts, oursCampaigns } from '../lib/ours.ts';
+import { adCampaigns, spendBoard, summary, listAds, sheetAccounts } from '../lib/data.ts';
 
 let db: Backend, dab3: string, khaled: string, mona: string, mido: string, acc: string;
 const as = <T>(id: string, fn: (q: Q) => Promise<T>) => asMember(id, fn, db);
@@ -519,4 +520,46 @@ test('الموظف يشوف حملات إعلانه كل واحدة لوحدها
   await sys((q) => q('update app.members set active = true where id = $1', [mido]));
   await sys((q) => q('update app.ads set deleted_at = now() where id = $1', [r.id]));
   assert.equal((await see(mona)).length, 0);
+});
+
+test('حساب إعلاناتنا: كله إعلاناتنا لوحده، والقديم مبيتخصمش، والصرف بيتقسم على الشهور', async () => {
+  const H = 'Campaign name,Campaign delivery,Amount spent (EGP),Results,Reporting ends\n';
+  assert.equal(await sys((q) => addOursAccount(q, 'حساب الشركة')), null);
+  const [acc2] = (await as(dab3, oursAccounts)).filter((a) => a.name === 'حساب الشركة');
+  const up = (until: string, rows: string[]) => sys((q) => ingest(q, parseCsv(H + rows.map((r) => `${r},${until}`).join('\n')), acc2.id, 'site', null));
+  const rows = () => sys(async (q) => (await q<any>(`select o.name, to_char(o.date,'YYYY-MM') as m, o.spend::float8 as spend from app.our_ads o join app.campaigns c on c.id = o.campaign_id
+    where c.ad_account_id = $1 order by m, o.name`, [acc2.id])).map((r) => [r.name, r.m, r.spend]));
+  const month = async (m: string) => (await as(dab3, (q) => summary(q, m))).ours;
+  const before = await month('2026-01');
+  // أول شيت: 20,000 قديم، ميتخصمش
+  await up('2026-01-10', ['حملة الشركة 01055555601,active,20000,10']);
+  assert.deepEqual(await rows(), []);
+  assert.equal(await month('2026-01'), before);
+  await up('2026-01-20', ['حملة الشركة 01055555601,active,20500,12', 'جديدة,active,300,3']);
+  await up('2026-01-20', ['حملة الشركة 01055555601,active,20500,12', 'جديدة,active,300,3']); // نفس الشيت مرتين
+  assert.deepEqual(await rows(), [['جديدة', '2026-01', 300], ['حملة الشركة 01055555601', '2026-01', 500]]);
+  await up('2026-02-05', ['حملة الشركة 01055555601,active,20900,12', 'جديدة,inactive,300,3']);
+  assert.deepEqual(await rows(), [['جديدة', '2026-01', 300], ['حملة الشركة 01055555601', '2026-01', 500], ['حملة الشركة 01055555601', '2026-02', 400]]);
+  assert.deepEqual([await month('2026-01') - before, await month('2026-02')], [800, 400]);
+  const c = await as(khaled, oursCampaigns);
+  assert.deepEqual(c.map((x) => [x.spend, x.old_spend, x.running]), [[20900, 20000, true], [300, 0, false]]);
+  // العميل والموظف ونتايج الصرف ميشوفوهاش، ولا الموظف يرفع عليها
+  assert.ok(!JSON.stringify(await board('01055555601')).includes('حملة الشركة'));
+  assert.equal((await as(mona, oursCampaigns)).length, 0);
+  assert.ok(!(await as(mona, sheetAccounts)).some((a) => a.id === acc2.id));
+  const b = await as(dab3, spendBoard);
+  assert.ok(!b.loose.some((l) => l.name.startsWith('حملة الشركة')) && !b.uploads.some((u) => u.id === acc2.id));
+});
+
+test('حساب إعلاناتنا: مبيتلخبطش مع حسابات العملاء', async () => {
+  const H = 'Campaign name,Campaign delivery,Amount spent (EGP)\n', csv = (r: string[]) => parseCsv(H + r.join('\n'));
+  const empty = await account('فاضي'), client = await account('عملاء بجد');
+  await sys((q) => ingest(q, csv(['محل عميل,active,10', 'محل عميل 2,active,10']), client, 'site', null));
+  assert.equal(await sys((q) => addOursAccount(q, 'فاضي')), null);
+  assert.match((await sys((q) => addOursAccount(q, 'عملاء بجد')))!, /عملاء/);
+  assert.ok((await as(dab3, oursAccounts)).some((a) => a.id === empty));
+  await assert.rejects(sys((q) => ingest(q, csv(['محل عميل,active,12', 'محل عميل 2,active,12']), empty, 'site', null)), /شيت العملاء/);
+  await sys((q) => ingest(q, csv(['إعلان لينا,active,50']), empty, 'site', null));
+  await assert.rejects(sys((q) => ingest(q, csv(['إعلان لينا,active,60']), client, 'site', null)), /إعلاناتنا/);
+  await denied(as(mona, (q) => q('update app.ad_accounts set ours = true')));
 });

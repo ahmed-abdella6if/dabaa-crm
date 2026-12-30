@@ -4,16 +4,16 @@ import { Upload } from 'lucide-react';
 import { Pencil } from 'lucide-react';
 import { fixCampaignPhone, linkCampaign, uploadSheet } from '@/app/actions';
 
-export function SheetUpload({ accounts }: { accounts: { id: string; name: string }[] }) {
-  const [s, act, busy] = useActionState(uploadSheet, {});
+export function SheetUpload({ accounts, action = uploadSheet, label = 'ارفع شيت Ads Manager' }: { accounts: { id: string; name: string }[]; action?: typeof uploadSheet; label?: string }) {
+  const [s, act, busy] = useActionState(action, {});
   const [acc, setAcc] = useState(accounts.length === 1 ? accounts[0].id : '');
   const form = useRef<HTMLFormElement>(null);
   return (
     <form ref={form} action={act} className="stack">
       <label className="field"><span>الحساب الإعلاني</span><select className="input" name="ad_account_id" value={acc} onChange={(e) => setAcc(e.target.value)}>
         <option value="" disabled>اختار الحساب</option>{accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
-      <label className="btn p" style={{ position: 'relative', opacity: !acc || busy ? 0.6 : 1 }}><Upload size={20} />{busy ? 'بيتقري…' : 'ارفع شيت Ads Manager'}
-        <input type="file" name="file" accept=".csv,.xlsx" disabled={!acc || busy} onChange={(e) => e.target.files?.length && form.current?.requestSubmit()} style={{ position: 'absolute', inset: 0, opacity: 0, fontSize: 0, cursor: 'pointer' }} aria-label="ارفع شيت Ads Manager" /></label>
+      <label className="btn p" style={{ position: 'relative', opacity: !acc || busy ? 0.6 : 1 }}><Upload size={20} />{busy ? 'بيتقري…' : label}
+        <input type="file" name="file" accept=".csv,.xlsx" disabled={!acc || busy} onChange={(e) => e.target.files?.length && form.current?.requestSubmit()} style={{ position: 'absolute', inset: 0, opacity: 0, fontSize: 0, cursor: 'pointer' }} aria-label={label} /></label>
       {s.error && <p className="alert e" role="alert">{s.error}</p>}{s.ok && <p className="alert k" role="status">{s.ok}</p>}
     </form>
   );

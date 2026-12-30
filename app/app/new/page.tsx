@@ -8,7 +8,7 @@ import { cairoToday, withoutPhone } from '@/lib/text';
 
 export default async function Page({ searchParams }: { searchParams: SP }) {
   const me = await requireMember(), c = (await searchParams).c;
-  const d = await run(async (q) => ({ acc: (await accounts(q)).filter((a) => a.active),
+  const d = await run(async (q) => ({ acc: (await accounts(q)).filter((a) => a.active && !a.ours),
     camp: me.role === 'admin' && typeof c === 'string' && /^[0-9a-f-]{36}$/i.test(c) ? await looseCampaign(q, c) : undefined }));
   let pre: Prefill | undefined;
   if (d.camp) {

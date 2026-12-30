@@ -1,6 +1,7 @@
 // تسجيل الشيت: بيشتغل بصلاحية النظام بعد ما اللي بينادي يتأكد إنه من الفريق أو كلود
 import type { Q } from './db.ts';
 import { matchCampaign, sameText, type AdLite } from './match.ts';
+import { bookOurs, checkSide } from './ours.ts';
 import { SheetError, type Sheet } from './sheet.ts';
 import { nameBase as base, phoneIn } from './text.ts';
 
@@ -92,7 +93,8 @@ async function followRenames(q: Q, sheet: Sheet, accountId: string, old: Map<str
 
 export async function ingest(q: Q, sheet: Sheet, accountId: string, source: 'site' | 'claude', by: string | null) {
   // رفعتين مع بعض على نفس الحساب يستنوا بعض
-  await q('select id from app.ad_accounts where id = $1 for update', [accountId]);
+  const [{ ours }] = await q<{ ours: boolean }>('select ours from app.ad_accounts where id = $1 for update', [accountId]);
+  await checkSide(q, sheet, ours);
   const old = new Map((await q<Old>(`select id, key, name, meta_id, running, spend::float8 as spend, link, swap_id,
       updated_at > now() - interval '3 days' as recent from app.campaigns where ad_account_id = $1`, [accountId])).map((c) => [c.key, c]));
   await followRenames(q, sheet, accountId, old);
@@ -128,6 +130,7 @@ export async function ingest(q: Q, sheet: Sheet, accountId: string, source: 'sit
   // اللي مش في الشيت مبقاش شغال (الشيت بينزل بالحملات الشغالة)
   await q(`update app.campaigns set running = false where ad_account_id = $1 and running
     and key not in (select jsonb_array_elements_text($2::text::jsonb))`, [accountId, JSON.stringify(sheet.rows.map((r) => r.key))]);
+  if (ours) await bookOurs(q, accountId, old.size === 0, sheet.dataUntil);
   await autolink(q);
   await q(`insert into app.sheet_uploads (ad_account_id, source, uploaded_by, data_until, campaigns, spent_since)
     values ($1, $2, $3, $4, $5, $6)`, [accountId, source, by, sheet.dataUntil, sheet.rows.length, since]);

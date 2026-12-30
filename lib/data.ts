@@ -85,12 +85,12 @@ export const byAccount = (q: Q, month: string | null) => q<{ name: string; count
   coalesce(sum(profit),0)::float8 as profit, coalesce(sum(over),0)::float8 as over
   from app.ads_v where ${inMonth('start_date')} group by 1 order by 3 desc`, [month]);
 
-export const accounts = (q: Q) => q<{ id: string; name: string; active: boolean }>('select id, name, active from app.ad_accounts order by name');
+export const accounts = (q: Q) => q<{ id: string; name: string; active: boolean; ours: boolean }>('select id, name, active, ours from app.ad_accounts order by name');
 export const admins = (q: Q) => q<{ id: string; name: string }>(`select id, name from app.members where role='admin' and active order by created_at`);
 
 export type Entry = Record<string, any> & { id: string; name: string; date: string };
 export const entries = (q: Q, kind: 'ours' | 'obligations' | 'savings' | 'private', month: string | null) => q<Entry>({
-  ours: `select id, name, date::text as date, spend::float8 as amount, exists (select 1 from app.campaigns c where c.our_ad_id=t.id) as linked from app.our_ads t`,
+  ours: `select id, name, date::text as date, spend::float8 as amount, exists (select 1 from app.campaigns c where c.our_ad_id=t.id) as linked, campaign_id is not null as auto from app.our_ads t`,
   obligations: `select id, name, date::text as date, amount::float8 as amount, category from app.obligations t`,
   savings: `select id, person as name, date::text as date, amount::float8 as amount from app.savings t`,
   private: `select id, name, date::text as date, net::float8 as net, transferred::float8 as transferred, spent::float8 as spent,
@@ -117,14 +117,14 @@ export async function spendBoard(q: Q) {
   const uploads = await q<{ id: string; name: string; at: string | null; data_until: string | null; source: string | null; spent_since: number | null }>(`select a.id, a.name,
     to_char(u.at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"') as at, u.data_until::text as data_until, u.source, u.spent_since::float8 as spent_since
     from app.ad_accounts a left join lateral (select * from app.sheet_uploads where ad_account_id=a.id order by at desc limit 1) u on true
-    where a.active order by a.name`);
+    where a.active and not a.ours order by a.name`);
   return { close, near, unpaid, loose, uploads, over: close.reduce((s, a) => s + a.spend! - a.net, 0),
     since: uploads.reduce((s, u) => s + (u.spent_since ?? 0), 0) };
 }
 
 export type Loose = { id: string; name: string; account: string; spend: number; phone: string | null; fixed: boolean };
-/** الحسابات اللي ينفع يترفع عليها شيت */
-export const sheetAccounts = (q: Q) => q<{ id: string; name: string }>('select id, name from app.ad_accounts where active order by name');
+/** حسابات العملاء اللي ينفع يترفع عليها شيت. حساب إعلاناتنا بيترفع من صفحته */
+export const sheetAccounts = (q: Q) => q<{ id: string; name: string }>('select id, name from app.ad_accounts where active and not ours order by name');
 /** للموظف: الحملات اللي متسجلتش وأرقامها، من غير الصرف */
 export const loosePhones = (q: Q) => q<Omit<Loose, 'spend'>>('select * from app.loose_campaigns()');
 /** حملة واحدة لسه متسجلتش، عشان نملا بيها فورم الإعلان */

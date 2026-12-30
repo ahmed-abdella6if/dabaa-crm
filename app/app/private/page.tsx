@@ -1,4 +1,5 @@
 import type { SP } from '@/components/bits';
+import { CampaignList } from '@/components/campaign-list';
 import { EntryPage, sum } from '@/components/entry-page';
 import { View } from '@/components/shots';
 import { LinkSelect } from '@/components/spend';
@@ -7,20 +8,13 @@ import { requireAdmin } from '@/lib/auth';
 import { adOptions, type Entry } from '@/lib/data';
 import type { Q } from '@/lib/db';
 import { type PrivateCampaign, privateCampaigns } from '@/lib/private-sheet';
-import { dayLabel, money, RESULT, timeLabel } from '@/lib/text';
+import { money, timeLabel } from '@/lib/text';
 
-const Sheet = ({ rows }: { rows: PrivateCampaign[] }) => {
-  const on = rows.filter((c) => c.running), off = rows.filter((c) => !c.running);
-  const list = (rs: PrivateCampaign[]) => <div className="list">{rs.map((c) => <div key={c.key} className="stack-s">
-    <div className="row between"><b style={{ overflowWrap: 'anywhere' }}>{c.name}</b><b style={{ whiteSpace: 'nowrap' }}>{money(c.spend)} ج</b></div>
-    <p className="small muted">{[c.results != null && `${money(c.results)} ${RESULT[c.result_type ?? 'other'] ?? RESULT.other}`, c.budget != null && `ميزانية ${money(c.budget)} ج${c.budget_type === 'daily' ? ' في اليوم' : ''}`, c.running && c.ends_on && `هتنتهي ${dayLabel(c.ends_on)}`].filter(Boolean).join(' · ')}</p></div>)}</div>;
-  return <div className="stack"><h2>شيت البرايفت</h2><PrivateUpload />
+const Sheet = ({ rows }: { rows: PrivateCampaign[] }) => <div className="stack"><h2>شيت البرايفت</h2><PrivateUpload />
     {rows.length ? <><div className="row between"><span>صرفوا كلهم</span><b>{money(rows.reduce((s, c) => s + c.spend, 0))} ج</b></div>
-      {on.length > 0 && list(on)}
-      {off.length > 0 && <details><summary>اللي وقف ({off.length})</summary>{list(off)}</details>}
+      <CampaignList rows={rows} />
       <p className="small muted">آخر تحديث {timeLabel(rows.reduce((m, c) => (c.updated_at > m ? c.updated_at : m), ''))}</p><ClearPrivate /></>
       : <p className="muted small">ارفع شيت حسابك الخاص من Ads Manager، وهتشوف هنا كل حملة صرفت كام وجابت إيه.</p>}</div>;
-};
 
 export default async function Page({ searchParams }: { searchParams: SP }) {
   const me = await requireAdmin(), net = me.private_kind === 'net';

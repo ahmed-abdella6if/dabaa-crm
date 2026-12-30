@@ -6,6 +6,7 @@ import { hashPassword, newToken, sha256 } from '@/lib/crypto';
 import { asMember, asSystem, type Q } from '@/lib/db';
 import { autolink, ingest, claimNew } from '@/lib/ingest';
 import { sheetAccounts } from '@/lib/data';
+import { addOursAccount, oursAccounts } from '@/lib/ours';
 import { ingestPrivate } from '@/lib/private-sheet';
 import { parseFile, SheetError } from '@/lib/sheet';
 import { claimOld, swapAd as swap, undoSwap as undo } from '@/lib/swap';
@@ -137,6 +138,32 @@ export async function deleteAd(id: string) {
 }
 
 // ---------- الشيت ----------
+/** إعلانات الشركة نفسها: حسابها وشيتها من صفحة إعلاناتنا */
+export async function addOurs(_: State, f: FormData): Promise<State> {
+  await auth.requireAdmin();
+  const name = str(f, 'name').slice(0, 100);
+  if (!name) return { error: 'اكتب اسم الحساب زي ما هو على ميتا.' };
+  const error = await asSystem((q) => addOursAccount(q, name));
+  if (error) return { error };
+  done();
+  return { ok: 'اتضاف. ارفع الشيت بتاعه.' };
+}
+export async function uploadOursSheet(_: State, f: FormData): Promise<State> {
+  const me = await auth.requireAdmin();
+  const acc = str(f, 'ad_account_id'), file = f.get('file');
+  if (!(await auth.run(oursAccounts)).some((a) => a.id === acc)) return { error: 'اختار الحساب الإعلاني.' };
+  if (!(file instanceof File) || !file.size) return { error: 'اختار الملف.' };
+  try {
+    const sheet = await parseFile(file.name, new Uint8Array(await file.arrayBuffer()));
+    const r = await asSystem((q) => ingest(q, sheet, acc, 'site', me.id));
+    done();
+    return { ok: `اترفع ${r.campaigns} حملة على إعلاناتنا.` };
+  } catch (e) {
+    if (e instanceof SheetError) return { error: e.message };
+    console.error(e);
+    return { error: 'معرفناش نقرا الملف. نزّله تاني من Ads Manager وجرب.' };
+  }
+}
 /** أي حد من الفريق يرفع. ingest بيشتغل بصلاحية النظام، والموظف بيرجعله العدد بس من غير الصرف */
 export async function uploadSheet(_: State, f: FormData): Promise<State> {
   const me = await auth.requireMember();
@@ -232,7 +259,7 @@ export async function saveEntry(_: State, f: FormData): Promise<State> {
     const save = async (q: Q, table: string, cols: Record<string, unknown>) => {
       const k = Object.keys(cols), v = Object.values(cols);
       const r = id
-        ? await q<{ id: string }>(`update app.${table} set ${k.map((c, i) => `${c}=$${i + 1}`).join(', ')} where id=$${k.length + 1} returning id`, [...v, id])
+        ? await q<{ id: string }>(`update app.${table} set ${k.map((c, i) => `${c}=$${i + 1}`).join(', ')} where id=$${k.length + 1}${table === 'our_ads' ? ' and campaign_id is null' : ''} returning id`, [...v, id])
         : await q<{ id: string }>(`insert into app.${table} (${k.join(', ')}) values (${k.map((_, i) => `$${i + 1}`).join(', ')}) returning id`, v);
       return r[0]?.id;
     };
@@ -261,7 +288,7 @@ export async function saveEntry(_: State, f: FormData): Promise<State> {
 export async function deleteEntry(kind: string, id: string) {
   await auth.requireAdmin();
   const table = ({ ours: 'our_ads', savings: 'savings', obligations: 'obligations', private: 'private_entries' } as Record<string, string>)[kind];
-  if (table) await auth.run((q) => q(`delete from app.${table} where id=$1`, [id]));
+  if (table) await auth.run((q) => q(`delete from app.${table} where id=$1${table === 'our_ads' ? ' and campaign_id is null' : ''}`, [id]));
   done();
 }
 
