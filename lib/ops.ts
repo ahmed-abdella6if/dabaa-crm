@@ -22,6 +22,8 @@ export async function writeAd(q: Q, me: Who, f: FormData, checkOnly = false): Pr
   const kind = ({ dab3: 'net', khaled: 'balance' } as Record<string, 'net' | 'balance'>)[str(f, 'for')] ?? null; // تبع ضبع أو خالد: صافي بس، من غير محول
   const line = ['main', 'menna'].includes(str(f, 'for')) ? str(f, 'for') : null; // إعلان عميل، وجه على أنهي رقم
   const net = parseAmount(str(f, 'net')), days = parseAmount(str(f, 'days'));
+  if (id && kind && me.role === 'staff' && !(await q('select 1 from app.ads where id::text = $1 and created_by = $2', [id, me.id])).length)
+    return { error: 'اللي سجل الإعلان بس يقدر يخليه تبع ضبع أو خالد.' };
   if (!id && !kind && !line) return { error: 'اختار الإعلان ده لمين.' };
   if (!name) return { error: 'اكتب اسم الحملة.' };
   if (!phone) return { error: phoneRaw ? 'رقم التليفون مش مظبوط.' : 'اكتب رقم تليفون العميل.' };

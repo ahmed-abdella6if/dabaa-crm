@@ -13,7 +13,7 @@ export default async function Page() {
     <div className="top"><h1>الفريق</h1><StaffForm /></div>
     <div className="cols">
       <div className="stack" style={{ gap: 18 }}>
-        <section className="card"><h2>الموظفين</h2>{d.staff.length ? <div className="list">{d.staff.map((m: any) => <div key={m.id} className="row wrap between"><div><p className="b">{m.name} {!m.active && <span className="pill red">متوقف</span>} {m.sees_all && <span className="pill">يشوف الكل</span>}</p><p className="small muted ltr" style={{ textAlign: 'end' }}>/{m.slug} · {m.phone}</p></div>
+        <section className="card"><h2>الموظفين</h2>{d.staff.length ? <div className="list">{d.staff.map((m: any) => <div key={m.id} className="row wrap between"><div><p className="b">{m.name} {!m.active && <span className="pill red">متوقف</span>} {m.sees_all && <span className="pill">يعدّل الكل</span>}</p><p className="small muted ltr" style={{ textAlign: 'end' }}>/{m.slug} · {m.phone}</p></div>
           <div className="row"><CopyLink path={`/${m.slug}`} /><StaffForm m={m} /><Toggle id={m.id} active={m.active} what="staff" /></div></div>)}</div> : <p className="muted">ضيف أول موظف، وانسخ له اللينك بتاعه.</p>}</section>
         <section className="card stack"><h2 style={{ margin: 0 }}>الحسابات الإعلانية</h2><AccountForm /><div className="list">{d.acc.map((a) => <div key={a.id} className="row between"><span><bdi className="b">{a.name}</bdi> {a.ours && <span className="pill">إعلاناتنا</span>} {!a.active && <span className="pill red">متوقف</span>}</span><Toggle id={a.id} active={a.active} what="account" /></div>)}</div></section>
       </div>

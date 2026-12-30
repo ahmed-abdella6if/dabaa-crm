@@ -106,7 +106,7 @@ export async function toggleReview(id: string) {
 export async function addNote(adId: string, body: string): Promise<State> {
   const me = await auth.requireMember();
   const [a] = isId(adId) ? await auth.run((q) => q<{ created_by: string }>('select created_by from app.ads where id = $1', [adId])) : [];
-  if (!a || (me.role !== 'admin' && a.created_by !== me.id)) return { error: 'مش مسموحلك تكتب على الإعلان ده.' };
+  if (!a || (me.role !== 'admin' && !me.sees_all && a.created_by !== me.id)) return { error: 'مش مسموحلك تكتب على الإعلان ده.' };
   const s = await auth.run((q) => writeNote(q, adId, body));
   if (!s.error) done();
   return s;

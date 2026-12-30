@@ -30,7 +30,7 @@ export default async function Page({ searchParams }: { searchParams: SP }) {
       {(tab === 'all') && <Period base="/app" month={month} />}
       {d.dash ? <Dash {...d.dash} c={d.c} month={month} /> : <>
         {search && <p className="muted">نتايج &quot;{search}&quot;: {d.ads.length}</p>}
-        {d.ads.length ? <div className="ads">{d.ads.map((a) => <AdCard key={a.id} ad={a} me={{ id: me.id, admin }} admins={d.admins} />)}</div>
+        {d.ads.length ? <div className="ads">{d.ads.map((a) => <AdCard key={a.id} ad={a} me={{ id: me.id, admin, all: admin || me.sees_all }} admins={d.admins} />)}</div>
           : <Empty>{search ? 'مفيش إعلان بالاسم أو الرقم ده.' : tab === 'waiting' ? 'مفيش إعلانات مستنية اسكرين السحب.' : tab === 'today' ? 'مفيش إعلانات اتسجلت النهارده.' : 'مفيش إعلانات هنا لسه.'}</Empty>}
       </>}
     </div>

@@ -27,7 +27,7 @@ function Inner({ m, close }: { m?: Staff; close: () => void }) {
       <label className="field"><span>اسم اللينك بالإنجليزي</span><input className="input ltr" name="slug" value={slug} onChange={(e) => setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))} placeholder="mona" required />
         <small>هيدخل من: <bdi className="ltr">{typeof location === 'undefined' ? '' : siteOrigin(location.origin).replace(/^https?:\/\//, '')}/{slug || 'mona'}</bdi></small></label>
       <label className="field"><span>رقم التليفون</span><input className="input ltr" name="phone" type="tel" defaultValue={m?.phone} placeholder="01" required /><small>ده اللي هيدخل بيه</small></label>
-      <label className="check"><input type="checkbox" name="sees_all" defaultChecked={m?.sees_all} />يشوف كل الإعلانات، مش بتاعته بس</label>
+      <label className="check"><input type="checkbox" name="sees_all" defaultChecked={m?.sees_all ?? true} />يشوف ويعدّل إعلانات زمايله، مش بتاعته بس</label>
       <Msg s={s} />
       <div className="row"><button className="btn p grow" disabled={busy}>{busy ? 'بيتحفظ…' : 'احفظ'}</button><button type="button" className="btn" onClick={close}>إلغاء</button></div>
     </form>

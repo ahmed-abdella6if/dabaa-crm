@@ -8,7 +8,8 @@ import type { Ad, AdFor } from '@/lib/data';
 import { dayLabel, days, FOR, money, parseAmount, siteOrigin, waPhone } from '@/lib/text';
 import { Drop, Pick, sendShot, View } from './shots';
 
-type Me = { id: string; admin: boolean };
+/** all = يعدّل إعلانات غيره كمان */
+type Me = { id: string; admin: boolean; all: boolean };
 type Admins = { id: string; name: string }[];
 
 export function Status({ ad }: { ad: Ad }) {
@@ -201,7 +202,7 @@ export function DeleteAd({ id, name }: { id: string; name: string }) {
 }
 
 export function AdCard({ ad, me, admins }: { ad: Ad; me: Me; admins: Admins }) {
-  const mine = me.admin || ad.created_by === me.id;
+  const mine = me.all || ad.created_by === me.id;
   return (
     <article className="card ad">
       <div className="row between wrap"><span className="row wrap"><Status ad={ad} />{ad.swaps.length > 0 && <span className="pill">اتبدّل</span>}{ad.for !== 'client' && <span className={`pill ${ad.owner_id ? 'new' : ''}`}>{FOR[ad.for]}</span>}{ad.notes.length > 0 && <span className="pill waiting">ملاحظة</span>}</span><span className={`pill ${ad.client_type === 'new' ? 'new' : ''}`}>{ad.client_type === 'new' ? 'عميل جديد' : 'عميل قديم'}</span></div>
@@ -217,7 +218,7 @@ export function AdCard({ ad, me, admins }: { ad: Ad; me: Me; admins: Admins }) {
 }
 
 export type Prefill = { campaign: string; title: string; name: string; phone: string; caption: string; account: string };
-export function AdForm({ ad, accounts, today, pre, who }: { ad?: Ad; who: 'staff' | 'dab3' | 'khaled'; pre?: Prefill; accounts: { id: string; name: string }[]; today: string }) {
+export function AdForm({ ad, accounts, today, pre, who }: { ad?: Ad; who: 'staff' | 'other' | 'dab3' | 'khaled'; pre?: Prefill; accounts: { id: string; name: string }[]; today: string }) {
   const r = useRouter();
   const [st, set] = useState<{ busy?: boolean; err?: string; ok?: boolean }>({});
   const [act, setAct] = useState<File | null>(null);
@@ -227,7 +228,7 @@ export function AdForm({ ad, accounts, today, pre, who }: { ad?: Ad; who: 'staff
   const [n, setN] = useState(ad ? String(ad.net) : '');
   const [whose, setWhose] = useState<AdFor | null>(ad?.for ?? null);
   const own = whose === 'dab3' || whose === 'khaled'; // صافي بس، من غير محول
-  const choices: AdFor[] = who === 'staff' ? ['main', 'menna', 'dab3', 'khaled'] : ['main', 'menna', who];
+  const choices: AdFor[] = who === 'staff' ? ['main', 'menna', 'dab3', 'khaled'] : who === 'other' ? ['main', 'menna'] : ['main', 'menna', who]; // إعلان زميله ميتحوّلش برايفت
   const tv = parseAmount(t), nv = parseAmount(n);
   return (
     <form className="card stack" style={{ maxWidth: 720 }} onChange={() => st.ok && set({})} onSubmit={async (e) => {

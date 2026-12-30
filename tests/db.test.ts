@@ -7,7 +7,7 @@ import { autolink, claimNew } from '../lib/ingest.ts';
 import { claimOld, swapAd, undoSwap } from '../lib/swap.ts';
 import { checkPassword, hashPassword } from '../lib/crypto.ts';
 import { invited, inviteAdmin, usePasswordLink } from '../lib/invite.ts';
-import { requestText } from '../lib/text.ts';
+import { cairoToday, requestText } from '../lib/text.ts';
 import { clientBoard } from '../lib/client.ts';
 import { ingestPrivate, privateCampaigns } from '../lib/private-sheet.ts';
 import { callTool, claudeOwner, TOOLS, type Ctx } from '../lib/claude.ts';
@@ -53,7 +53,7 @@ test('الموظف يشوف إعلاناته بس، والشريكين يشوف�
   assert.equal((await as(mido, (q) => q('update app.ads set net = 1 where id = $1 returning id', [a.id]))).length, 0);
   await as(khaled, (q) => q(`update app.members set sees_all = true where id = $1`, [mido]));
   assert.equal(await seen(mido), true);
-  assert.equal((await as(mido, (q) => q('update app.ads set net = 1 where id = $1 returning id', [a.id]))).length, 0);
+  assert.equal((await as(mido, (q) => q('update app.ads set net = 1000 where id = $1 returning id', [a.id]))).length, 1);
   await as(khaled, (q) => q(`update app.members set sees_all = false where id = $1`, [mido]));
 });
 
@@ -302,8 +302,8 @@ test('التبديل بيترجع زي ما كان، والآخر بس', async (
 
 test('التبديل لصاحب الإعلان والإدارة بس، وبنفس الاسم مرفوض، والخالص مبيتبدلش', async () => {
   const a = await newAcc('swap5'), id = await mkSwap(a, 'ممنوع', null);
-  await as(khaled, (q) => q('update app.members set active=true, sees_all=true where id=$1', [mido]));
-  assert.match((await doSwap(mido, id, 1, 'حاجة'))!, /مسموح/);
+  await as(khaled, (q) => q('update app.members set active=true, sees_all=false where id=$1', [mido]));
+  assert.match((await doSwap(mido, id, 1, 'حاجة'))!, /مش موجود/); // مقفول عليه إعلانات زمايله، فمش شايفه أصلًا
   await denied(as(mido, (q) => q(`insert into app.ad_swaps (ad_id, spend, name, days) values ($1, 1, 'x', 1)`, [id])));
   assert.match((await doSwap(mona, id, 1, 'ممنوع 01055500009'))!, /يختلف/);
   assert.equal(await doSwap(khaled, id, 1, 'مسموح للإدارة'), null);
@@ -795,4 +795,32 @@ test('الملاحظات: تفضل عند كل شريك لحد ما يراجعه
   assert.deepEqual([(await mine(dab3)).length, (await mine(khaled)).length], [1, 0]);
   assert.match(await tool('add_note', { number, note: 'من كلود' }), /معاينة/);
   assert.equal((await as(mona, (q) => listAds(q, { id })))[0].notes.length, 2);
+});
+
+test('الموظفين يعدّلوا في إعلانات بعض، من غير البرايفت ومن غير مسح', async () => {
+  const w = (id: string) => ({ id, role: 'staff' as const, private_kind: 'net' as const });
+  const f = (o: Record<string, string>) => { const x = new FormData(); for (const [k, v] of Object.entries({ for: 'main', name: 'زميل', client_phone: '01099000111', client_type: 'new', transferred: '1500', net: '1000', days: '5',
+    start_date: cairoToday(), ad_account_id: acc, post_url: 'https://x.test/z', ...o })) x.set(k, v); return x; };
+  const all = (v: boolean) => sys((q) => q('update app.members set sees_all = $2, active = true where id = $1', [mido, v]));
+  const id = (await as(mona, (q) => writeAd(q, w(mona), f({})))).id!;
+  const row = async () => (await as(mona, (q) => listAds(q, { id })))[0];
+  await all(false);
+  assert.match((await as(mido, (q) => writeAd(q, w(mido), f({ id, net: '900' })))).error!, /مش مسموحلك/);
+  await all(true);
+  // كل حاجة على إعلان زميله: بيانات، لينك، اسكرين، ملاحظة، تبديل ورجوعه
+  assert.equal((await as(mido, (q) => writeAd(q, w(mido), f({ id, net: '900' })))).id, id);
+  await as(mido, (q) => q(`update app.ads set post_url = 'https://x.test/z2' where id = $1`, [id]));
+  await as(mido, (q) => q(`insert into app.files (kind, ad_id, path, mime) values ('activation',$1,'pz','image/webp')`, [id]));
+  assert.ok((await as(mido, (q) => writeNote(q, id, 'من ميدو'))).id);
+  assert.equal(await as(mido, (q) => swapAd(q, id, { spend: 10, name: 'زميل جديد', caption: null, url: 'https://x.test/z3', days: 2 })), null);
+  assert.equal(await as(mido, async (q) => undoSwap(q, (await listAds(q, { id }))[0].swaps[0].id)), true);
+  const a = await row();
+  assert.deepEqual([a.net, a.created_by_name, a.link_by, a.notes[0].by, a.shots.length], [900, 'mona', 'mido', 'mido', 1]);
+  // ميحوّلوش لبرايفت، وميمسحوش، وميلمسوش برايفت سجله زميله
+  assert.match((await as(mido, (q) => writeAd(q, w(mido), f({ id, for: 'dab3' })))).error!, /اللي سجل/);
+  await denied(as(mido, (q) => q('update app.ads set deleted_at = now() where id = $1', [id])));
+  const p = (await as(mona, (q) => writeAd(q, w(mona), f({ for: 'khaled' })))).id!;
+  assert.equal((await as(mido, (q) => q('update app.ads set net = 1 where id = $1 returning id', [p]))).length, 0);
+  await denied(as(mido, (q) => q(`insert into app.files (kind, ad_id, path, mime) values ('activation',$1,'pq','image/webp')`, [p])));
+  await all(false);
 });
