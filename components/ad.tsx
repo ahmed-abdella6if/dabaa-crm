@@ -245,9 +245,9 @@ export function AdForm({ ad, accounts, today, pre, who }: { ad?: Ad; who: 'staff
       } catch (x: any) { set({ err: x?.message?.includes('الصورة') || x?.message?.includes('اسكرين') ? `الإعلان اتحفظ، بس ${x.message}` : 'محفظش. اتأكد من النت وجرب تاني.' }); }
     }}>
       {pre && <><input type="hidden" name="campaign" value={pre.campaign} /><p className="alert k">هيتربط بحملة: <bdi>{pre.title}</bdi></p></>}
-      <div className="field"><span>الإعلان ده لمين؟</span><div className={`seg ${choices.length > 3 ? 'four' : ''}`} role="radiogroup" aria-label="الإعلان ده لمين؟">
-        {choices.map((k) => <label key={k}><input type="radio" name="for" value={k} checked={whose === k} onChange={() => setWhose(k)} required={!ad} />{FOR[k]}</label>)}</div>
-        {own && <small>اكتب الصافي بس. مش هيدخل في حسابات الشركة، ومش هيشوفه غير {whose === 'dab3' ? 'ضبع' : 'خالد'} واللي سجله.</small>}</div>
+      <label className="field"><span>الإعلان ده لمين؟</span><select className="input" name="for" value={whose && whose !== 'client' ? whose : ''} onChange={(e) => setWhose(e.target.value as AdFor)} required={!ad}>
+        <option value="" disabled>اختار</option>{choices.map((k) => <option key={k} value={k}>{FOR[k]}</option>)}</select>
+        {own && <small>اكتب الصافي بس. مش هيدخل في حسابات الشركة، ومش هيشوفه غير {whose === 'dab3' ? 'ضبع' : 'خالد'} واللي سجله.</small>}</label>
       <label className="field"><span>اسم الحملة</span><input className="input" name="name" defaultValue={ad?.name ?? pre?.name} required maxLength={200} /><small>زي ما هو على Ads Manager</small></label>
       <label className="field"><span>رقم تليفون العميل</span><input className="input ltr" name="client_phone" type="tel" inputMode="tel" placeholder="01" defaultValue={ad?.client_phone ?? pre?.phone ?? ''} required /><small>عشان يتابع إعلانه بيه</small></label>
       <label className="field"><span>كابشن الإعلان</span><textarea className="input" name="caption" defaultValue={ad?.caption ?? pre?.caption ?? ''} rows={3} /><small>انسخه من البوست زي ما هو. الموقع بيعرف بيه الحملة في الشيت.</small></label>
