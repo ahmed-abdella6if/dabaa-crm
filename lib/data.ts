@@ -40,6 +40,9 @@ export async function listAds(q: Q, f: { month?: string | null; day?: string; st
   return q<Ad>(`${AD} ${w.length ? 'where ' + w.join(' and ') : ''} order by v.start_date desc, v.number desc limit 200`, p);
 }
 
+/** حملات الإعلان كل واحدة لوحدها، لأي حد مسموحله يشوف الإعلان */
+export const adCampaigns = (q: Q, id: string) => q<{ id: string; name: string; running: boolean; spend: number; results: number | null; result_type: string | null }>('select * from app.ad_campaigns($1)', [id]);
+
 export async function counts(q: Q) {
   const [r] = await q<{ active: number; waiting: number; unpaid: number; to_close: number; today: number; today_profit: number }>(`select
     count(*) filter (where status='active')::int as active, count(*) filter (where status='waiting')::int as waiting,

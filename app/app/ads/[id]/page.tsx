@@ -2,14 +2,14 @@ import { notFound } from 'next/navigation';
 import { AdForm, ClientLink, DeleteAd, Figs, Finish, PostLink, Shots, Status, SwapAd, Swaps } from '@/components/ad';
 import { LinkSelect } from '@/components/spend';
 import { requireMember, run } from '@/lib/auth';
-import { accounts, adOptions, listAds } from '@/lib/data';
-import { cairoToday, dayLabel, money } from '@/lib/text';
+import { accounts, adCampaigns, adOptions, listAds } from '@/lib/data';
+import { cairoToday, dayLabel, money, RESULT } from '@/lib/text';
 
 export default async function Page({ params }: { params: Promise<{ id: string }> }) {
   const me = await requireMember(), { id } = await params, admin = me.role === 'admin';
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
   const d = await run(async (q) => ({ ad: (await listAds(q, { id }))[0], acc: await accounts(q),
-    camps: admin ? await q<{ id: string; name: string; spend: number }>('select id, name, spend::float8 as spend from app.campaigns where ad_id=$1', [id]) : [], opts: admin ? await adOptions(q) : [] }));
+    camps: await adCampaigns(q, id), opts: admin ? await adOptions(q) : [] }));
   const ad = d.ad;
   if (!ad) notFound();
   const mine = admin || ad.created_by === me.id;
@@ -21,8 +21,10 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
         <section className="card stack"><Figs ad={ad} /><Shots ad={ad} editable={mine} replace />{mine && ad.status !== 'done' && <div className="row wrap"><Finish ad={ad} /><SwapAd ad={ad} /></div>}{ad.post_url && <div className="row"><PostLink url={ad.post_url} /></div>}</section>
         <Swaps ad={ad} editable={mine} />
         {ad.client_phone && <section className="card"><h2>لينك المتابعة للعميل</h2><ClientLink phone={ad.client_phone} /></section>}
-        {admin && <section className="card stack"><h2 style={{ margin: 0 }}>الحملة على ميتا</h2>{d.camps.length ? d.camps.map((c) => <div key={c.id} className="stack-s"><p className="row between"><span className="small">{c.name}</span><b>{money(c.spend)}</b></p><LinkSelect id={c.id} name={c.name} ads={d.opts} value={ad.id} /></div>)
-          : <p className="muted small">لسه متربطتش بحملة. هتتربط لوحدها مع أول شيت.</p>}</section>}
+        <section className="card stack"><h2 style={{ margin: 0 }}>{d.camps.length > 1 ? `الحملات على ميتا (${d.camps.length})` : 'الحملة على ميتا'}</h2>{d.camps.length ? d.camps.map((c) => <div key={c.id} className="stack-s"><div className="row between"><b className="small" style={{ overflowWrap: 'anywhere' }}>{c.name}</b><b style={{ whiteSpace: 'nowrap' }}>{money(c.spend)} ج</b></div>
+            <div className="row between small muted"><span>{c.results != null && `${money(c.results)} ${RESULT[c.result_type ?? 'other'] ?? RESULT.other}`}</span><span className={`pill ${c.running ? 'active' : ''}`}>{c.running ? 'شغالة' : 'وقفت'}</span></div>
+            {admin && <LinkSelect id={c.id} name={c.name} ads={d.opts} value={ad.id} />}</div>)
+          : <p className="muted small">لسه متربطتش بحملة. هتتربط لوحدها مع أول شيت.</p>}</section>
         {admin && <div><DeleteAd id={ad.id} name={ad.name} /></div>}
       </div>
     </div>

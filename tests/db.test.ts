@@ -10,7 +10,7 @@ import { invited, inviteAdmin, usePasswordLink } from '../lib/invite.ts';
 import { requestText } from '../lib/text.ts';
 import { clientBoard } from '../lib/client.ts';
 import { ingestPrivate, privateCampaigns } from '../lib/private-sheet.ts';
-import { listAds, sheetAccounts } from '../lib/data.ts';
+import { adCampaigns, listAds, sheetAccounts } from '../lib/data.ts';
 
 let db: Backend, dab3: string, khaled: string, mona: string, mido: string, acc: string;
 const as = <T>(id: string, fn: (q: Q) => Promise<T>) => asMember(id, fn, db);
@@ -500,4 +500,23 @@ test('شيت البرايفت: صاحبه بس، ومبيلمسش الشركة،
   await assert.rejects(up(dab3, ['منتج أ 01055555605,active,100,1']), /شيت الشركة/);
   await as(khaled, (q) => q('delete from app.private_campaigns'));
   assert.equal((await as(dab3, privateCampaigns)).length, 2);
+});
+
+test('الموظف يشوف حملات إعلانه كل واحدة لوحدها، ومش حملات غيره', async () => {
+  const a = await account('split'), p = '01055555606', r = await adOn(a, 'تلات حملات', p);
+  await push(a, [`واحد ${p},active,100,1`, `اتنين ${p},active,300,3`, `تلاتة ${p},active,200,2`]);
+  await push(a, [`واحد ${p},active,150,1`, `اتنين ${p},inactive,300,3`, `تلاتة ${p},active,200,2`]);
+  await sys((q) => q('update app.members set sees_all = false where id = $1', [mido]));
+  const see = (who: string) => as(who, async (q) => (await adCampaigns(q, r.id)).map((c) => [c.spend, c.running]));
+  assert.deepEqual(await see(mona), [[200, true], [150, true], [300, false]]);
+  assert.equal((await see(khaled)).length, 3);
+  assert.equal((await see(mido)).length, 0);
+  assert.equal((await as(mona, (q) => q('select 1 from app.campaigns'))).length, 0);
+  await sys((q) => q('update app.members set sees_all = true where id = $1', [mido]));
+  assert.equal((await see(mido)).length, 3);
+  await sys((q) => q('update app.members set sees_all = false, active = false where id = $1', [mido]));
+  assert.equal((await see(mido)).length, 0);
+  await sys((q) => q('update app.members set active = true where id = $1', [mido]));
+  await sys((q) => q('update app.ads set deleted_at = now() where id = $1', [r.id]));
+  assert.equal((await see(mona)).length, 0);
 });
