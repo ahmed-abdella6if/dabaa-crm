@@ -2,6 +2,7 @@
 import { useRouter } from 'next/navigation';
 import { useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
+import { usePaste } from './paste';
 
 /** بنصغّر الصورة قبل الرفع: أسرع على الموبايل وبتوفر مساحة */
 async function shrink(file: File): Promise<Blob> {
@@ -32,18 +33,22 @@ export function View({ id, label, className = 'shot' }: { id: string; label: str
   </>;
 }
 
+const PasteTip = () => <small className="paste-tip">أو الصقها <bdi>Ctrl+V</bdi></small>;
 /** خانة صورة بترفع على طول */
-export function Drop({ kind, target, label }: { kind: string; target: string; label: string }) {
+export function Drop({ kind, target, label, name = label }: { kind: string; target: string; label: string; name?: string }) {
   const r = useRouter();
   const [st, set] = useState<{ busy?: boolean; err?: string }>({});
+  const send = async (file: File) => {
+    set({ busy: true });
+    try { await sendShot(kind, target, file); set({}); r.refresh(); } catch (x: any) { set({ err: x.message }); }
+  };
+  const box = usePaste({ name, target, auto: true }, send, st.busy);
   return (
     <div className="stack-s">
-      <label className="shot add">
-        <span>{st.busy ? 'بيترفع…' : <><Plus size={18} style={{ display: 'block', margin: 'auto' }} />{label}</>}</span>
-        <input type="file" accept="image/*" disabled={st.busy} aria-label={label} onChange={async (e) => {
-          const file = e.target.files?.[0]; e.target.value = ''; if (!file) return;
-          set({ busy: true });
-          try { await sendShot(kind, target, file); set({}); r.refresh(); } catch (x: any) { set({ err: x.message }); }
+      <label ref={box} className="shot add">
+        <span>{st.busy ? 'بيترفع…' : <><Plus size={18} style={{ display: 'block', margin: 'auto' }} />{label}<PasteTip /></>}</span>
+        <input type="file" accept="image/*" disabled={st.busy} aria-label={name} onChange={(e) => {
+          const file = e.target.files?.[0]; e.target.value = ''; if (file) send(file);
         }} />
       </label>
       {st.err && <span className="bad small" role="alert">{st.err}</span>}
@@ -53,10 +58,12 @@ export function Drop({ kind, target, label }: { kind: string; target: string; la
 /** خانة صورة جوه فورم، بتترفع مع الحفظ */
 export function Pick({ label, file, onPick }: { label: string; file: File | null; onPick: (f: File | null) => void }) {
   const [url, setUrl] = useState('');
+  const choose = (f: File | null) => { if (url) URL.revokeObjectURL(url); setUrl(f ? URL.createObjectURL(f) : ''); onPick(f); };
+  const box = usePaste({ name: label, target: 'form', auto: false }, choose);
   return (
-    <label className="shot add" style={{ aspectRatio: '16/10' }}>
-      {file && url ? <><img src={url} alt="" /><span className="cap">{label} · غيّرها</span></> : <span><Plus size={18} style={{ display: 'block', margin: 'auto' }} />{label}</span>}
-      <input type="file" accept="image/*" aria-label={label} onChange={(e) => { const f = e.target.files?.[0] ?? null; if (url) URL.revokeObjectURL(url); setUrl(f ? URL.createObjectURL(f) : ''); onPick(f); }} />
+    <label ref={box} className="shot add" style={{ aspectRatio: '16/10' }}>
+      {file && url ? <><img src={url} alt="" /><span className="cap">{label} · غيّرها</span></> : <span><Plus size={18} style={{ display: 'block', margin: 'auto' }} />{label}<PasteTip /></span>}
+      <input type="file" accept="image/*" aria-label={label} onChange={(e) => { choose(e.target.files?.[0] ?? null); e.target.value = ''; }} />
     </label>
   );
 }

@@ -40,13 +40,14 @@ function Reviews({ ad, me, admins }: { ad: Ad; me: Me; admins: Admins }) {
 }
 const SHOTS = [['activation', 'التفعيل'], ['transfer', 'التحويل'], ['withdrawal', 'السحب']] as const;
 export function Shots({ ad, editable, replace }: { ad: Ad; editable: boolean; replace?: boolean }) {
-  return (
+  return <>
     <div className="shots">{SHOTS.map(([k, t]) => {
       const s = ad.shots.find((x) => x.kind === k);
       return <div key={k} className="stack-s">{s ? <View id={s.id} label={t} /> : editable && !(k === 'withdrawal' && ad.status !== 'done') ? <Drop kind={k} target={ad.id} label={`ضيف ${t}`} /> : <div className="shot muted" style={{ cursor: 'default' }}>{k === 'withdrawal' ? 'السحب لما يخلص' : `مفيش ${t}`}</div>}
-        {s && replace && editable && <Drop kind={k} target={ad.id} label="غيّرها" />}</div>;
+        {s && replace && editable && <Drop kind={k} target={ad.id} label="غيّرها" name={`غيّر ${t}`} />}</div>;
     })}</div>
-  );
+    {replace && editable && <p className="paste-tip line">خدت اسكرين؟ الصقها هنا على طول بـ <bdi>Ctrl+V</bdi></p>}
+  </>;
 }
 const round = (n: number) => Math.round(n * 100) / 100;
 const oldSpend = (ad: Ad) => round(ad.swaps.reduce((s, w) => s + w.spend, 0));
