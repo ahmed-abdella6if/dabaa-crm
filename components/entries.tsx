@@ -2,7 +2,8 @@
 import { useActionState, useEffect, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
-import { deleteEntry, saveEntry, type State } from '@/app/actions';
+import { deleteEntry, saveEntry } from '@/app/actions';
+import type { State } from '@/lib/ops';
 import { Pick, sendShot } from './shots';
 
 export type Field = { name: string; label: string; money?: boolean; required?: boolean; hint?: string; options?: [string, string][]; suggest?: string[]; lock?: boolean };

@@ -10,6 +10,7 @@ import { invited, inviteAdmin, usePasswordLink } from '../lib/invite.ts';
 import { requestText } from '../lib/text.ts';
 import { clientBoard } from '../lib/client.ts';
 import { ingestPrivate, privateCampaigns } from '../lib/private-sheet.ts';
+import { callTool, claudeOwner, TOOLS, type Ctx } from '../lib/claude.ts';
 import { addOursAccount, oursAccounts, oursCampaigns } from '../lib/ours.ts';
 import { adCampaigns, spendBoard, summary, listAds, sheetAccounts } from '../lib/data.ts';
 
@@ -581,4 +582,95 @@ test('لينكات البوست: الجديد مكان القديم، والقد
   await denied(as(mona, (q) => q(`insert into app.ad_links (ad_id, url) values ($1, 'https://x.test/z')`, [id])));
   assert.equal(await as(mona, (q) => swapAd(q, id, { spend: 100, name: 'لينكات 2', caption: null, url: 'https://x.test/4', days: 3 })), null);
   assert.equal((await as(mona, (q) => listAds(q, { id })))[0].links.length, 3);
+});
+
+const claude = (id = dab3): Ctx => ({ who: { id, role: 'admin', private_kind: 'net' }, me: (fn) => as(id, fn), sys });
+const tool = async (name: string, args: any = {}) => { const t = await callTool(name, args, claude()); try { return JSON.parse(t); } catch { return t; } };
+
+test('كلود: لينك ضبع بس اللي يشتغل', async () => {
+  const add = (id: string, h: string) => sys((q) => q('insert into app.claude_tokens (token_hash, created_by) values ($1,$2)', [h, id]));
+  await add(dab3, 'td'); await add(khaled, 'tk'); await add(mona, 'tm');
+  const who = async (h: string) => (await sys((q) => claudeOwner(q, h)))?.id;
+  assert.deepEqual([await who('td'), await who('tk'), await who('tm'), await who('x')], [dab3, undefined, undefined, undefined]);
+  await denied(as(khaled, (q) => q(`update app.members set private_kind = 'net' where id = $1`, [khaled])));
+  await sys((q) => q('update app.claude_tokens set revoked_at = now()'));
+  assert.equal(await who('td'), undefined);
+});
+
+test('كلود: يشوف الشركة وبرايفت ضبع، وعمره ما يشوف برايفت خالد', async () => {
+  await as(khaled, (q) => q(`insert into app.private_entries (name, transferred, spent) values ('سر_خالد_1', 7000, 100)`));
+  await as(khaled, (q) => ingestPrivate(q, parseCsv('Campaign name,Campaign delivery,Amount spent (EGP)\nسر_خالد_2,active,10')));
+  const kc = await account('حساب خالد كلود');
+  await sys((q) => ingest(q, parseCsv('Campaign name,Campaign delivery,Amount spent (EGP)\nسر_خالد_3 01077000111,active,10\nعادية كلود,active,5'), kc, 'site', null));
+  const [c3] = await sys((q) => q<any>(`select id from app.campaigns where name like 'سر_خالد_3%'`));
+  await as(khaled, (q) => q(`update app.campaigns set link='private', private_owner=$2 where id=$1`, [c3.id, khaled]));
+  await as(dab3, (q) => q(`insert into app.private_entries (name, net) values ('برايفت_ضبع_كلود', 900)`));
+  const x = await addAd(mona, 'إعلان كلود', 1300, 1000, { phone: '01077000222' });
+  const args: any = { get_ad: { number: x.number }, list_entries: { kind: 'ours', month: 'all' } };
+  for (const t of TOOLS.filter((t) => t.annotations.readOnlyHint))
+    for (const extra of [{}, { month: 'all' }, { search: 'سر' }, { search: '01077000111' }])
+      assert.ok(!(await callTool(t.name, { ...args[t.name], ...extra }, claude())).includes('سر_خالد'), t.name);
+  await assert.rejects(tool('link_campaign', { campaign_id: c3.id, target: 'ours', confirmed: true }), /مش موجودة/);
+  await assert.rejects(tool('fix_campaign_phone', { campaign_id: c3.id, phone: '01012345678', confirmed: true }), /مش موجودة/);
+  const [ke] = await sys((q) => q<any>(`select id from app.private_entries where name = 'سر_خالد_1'`));
+  await assert.rejects(tool('save_entry', { kind: 'private', id: ke.id, amount: 1, confirmed: true }), /مش موجود/);
+  assert.ok((await tool('my_private')).ads.some((e: any) => e.name === 'برايفت_ضبع_كلود' && e.net === 900));
+  const s = await tool('search_ads', { search: '01077000222' });
+  assert.deepEqual([s.totals.ads, s.totals.profit, s.ads[0].added_by], [1, 300, 'mona']);
+  assert.equal((await tool('search_ads', { search: '01077000222', over_net: true })).totals.ads, 0);
+  assert.equal((await tool('search_ads', { search: '01077000222', ends_within_days: 5 })).totals.ads, 1);
+  const m = await as(dab3, (q) => summary(q, null)), r = await tool('company_summary', { month: 'all' });
+  assert.deepEqual([r.ads_profit, r.profit_after_expenses, r.left_after_savings], [m.profit, m.clear, m.left]);
+  assert.equal((await tool('staff_report', { month: 'all' })).find((e: any) => e.name === 'mona').ads, (await as(mona, (q) => summary(q, null))).count);
+});
+
+test('كلود: مفيش تعديل غير بعد الموافقة، وكله متسجل، ومفيش مسح', async () => {
+  const log = async (who = dab3) => (await as(who, (q) => q<any>('select what from app.claude_log'))).length;
+  const count = async () => (await as(dab3, (q) => q('select 1 from app.ads'))).length;
+  const last = async () => (await sys((q) => q<any>('select last_value::int as v from app.ad_number_seq')))[0].v;
+  const a = { name: 'من كلود 01077000333', client_phone: '٠١٠٧٧٠٠٠٣٣٣', client_type: 'new', transferred: 2000, net: 1500, days: 5, ad_account: 'a', post_url: 'facebook.com/x/1' };
+  const [n0, s0, l0] = [await count(), await last(), await log()];
+  assert.match(await tool('add_ad', a), /معاينة.*المكسب 500/s);
+  assert.match(await tool('add_ad', { ...a, confirmed: 'true' }), /معاينة/); // لازم true بجد
+  await assert.rejects(tool('add_ad', { ...a, net: 0 }), /الصافي/);
+  await assert.rejects(tool('add_ad', { ...a, ad_account: 'zz' }), /مش متسجل/);
+  assert.deepEqual([await count(), await last(), await log()], [n0, s0, l0]);
+  assert.match(await tool('add_ad', { ...a, confirmed: true }), /^تم/);
+  await assert.rejects(tool('add_ad', { ...a, confirmed: true }), /متسجل قبل كده/);
+  const number = (await tool('search_ads', { search: '01077000333' })).ads[0].number;
+  assert.match(await tool('update_ad', { number, transferred: 2500 }), /معاينة.*من 2000 لـ 2500/s);
+  assert.equal((await tool('get_ad', { number })).transferred, 2000);
+  await tool('update_ad', { number, transferred: 2500, confirmed: true });
+  await tool('add_ad_link', { number, url: 'https://x.test/n', confirmed: true });
+  const g = await tool('get_ad', { number });
+  assert.deepEqual([g.transferred, g.net, g.days, g.profit, g.post_url, g.links.length], [2500, 1500, 5, 1000, 'https://x.test/n', 1]);
+  assert.match(await tool('save_entry', { kind: 'obligations', name: 'إيجار كلود', amount: 100, category: 'rent' }), /معاينة/);
+  await tool('save_entry', { kind: 'obligations', name: 'إيجار كلود', amount: 100, category: 'rent', confirmed: true });
+  const e = (await tool('list_entries', { kind: 'obligations' })).entries.filter((x: any) => x.name === 'إيجار كلود');
+  assert.deepEqual(e.map((x: any) => [x.amount, x.category]), [[100, 'rent']]);
+  await tool('save_entry', { kind: 'obligations', id: e[0].id, amount: 150, confirmed: true });
+  assert.deepEqual((await tool('list_entries', { kind: 'obligations' })).entries.filter((x: any) => x.id === e[0].id).map((x: any) => [x.name, x.amount, x.category]), [['إيجار كلود', 150, 'rent']]);
+  const left = (await tool('my_private')).left_from_all_months;
+  await tool('save_entry', { kind: 'private', private_type: 'transfer', amount: 50, confirmed: true });
+  assert.equal((await tool('my_private')).left_from_all_months, left - 50);
+  assert.deepEqual([await log(), await log(khaled), await log(mona)], [l0 + 6, 0, 0]);
+  await denied(as(dab3, (q) => q('delete from app.claude_log')));
+  assert.ok(!TOOLS.some((t) => /delete|remove|password|staff_/.test(t.name.replace('staff_report', ''))));
+  await assert.rejects(tool('constructor'), /مش معروفة/);
+});
+
+test('كلود: يربط الحملات ويرفع الشيت', async () => {
+  const id = await account('حساب رفع كلود');
+  const csv = 'Campaign name,Campaign delivery,Amount spent (EGP)\nحملة مش مربوطة كلود,active,40';
+  assert.match(await tool('upload_ads_report', { ad_account: 'حساب رفع كلود', csv }), /1 حملة/);
+  const [c] = await tool('search_campaigns', { search: 'مش مربوطة كلود', unlinked: true });
+  const ad1 = await addAd(mona, 'عميل ربط كلود', 1300, 1000, { phone: '01077000444' });
+  assert.match(await tool('link_campaign', { campaign_id: c.campaign_id, target: String(ad1.number) }), /معاينة/);
+  assert.equal((await ad(ad1.id)).spend, null);
+  await tool('link_campaign', { campaign_id: c.campaign_id, target: String(ad1.number), confirmed: true });
+  assert.equal((await ad(ad1.id)).spend, 40);
+  assert.ok(id);
+  assert.match(await tool('upload_private_report', { csv: 'Campaign name,Campaign delivery,Amount spent (EGP)\nبرايفت كلود ضبع,active,77' }), /1 حملة/);
+  assert.ok((await tool('my_private')).sheet_campaigns.some((x: any) => x.spend === 77));
+  assert.ok(!(await as(khaled, privateCampaigns)).some((x) => x.spend === 77));
 });
