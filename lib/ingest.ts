@@ -6,8 +6,9 @@ import { nameBase as base, phoneIn } from './text.ts';
 
 /** يربط اللي لسه متربطش، ويحدّث "صرف" في كل إعلان مربوط */
 export async function autolink(q: Q) {
-  const open = await q<{ id: string; name: string; ad_account_id: string; phone: string | null }>(
-    'select id, name, ad_account_id, coalesce(phone_fix, phone) as phone from app.campaigns where link is null');
+  const open = await q<{ id: string; name: string; ad_account_id: string; phone: string | null; running: boolean; seen: string }>(
+    `select id, name, ad_account_id, coalesce(phone_fix, phone) as phone, running, (created_at at time zone 'Africa/Cairo')::date::text as seen
+     from app.campaigns where link is null`);
   // إعلانات اتبدلت: حملة القديم تتحسب على القديم، حتى لو نزلت في الشيت بعد التبديل
   const swaps = await q<{ id: string; ad_id: string; name: string; caption: string | null; account: string | null; now_name: string; now_caption: string | null }>(
     `select s.id, s.ad_id, s.name, s.caption, a.ad_account_id as account, a.name as now_name, a.caption as now_caption
@@ -18,7 +19,8 @@ export async function autolink(q: Q) {
     return new Set(hit.map((s) => s.ad_id)).size === 1 ? hit[0] : undefined;
   };
   if (open.length) {
-    const ads = await q<AdLite>(`select id, number, name, caption, client_phone, ad_account_id, completed_at is not null as done
+    const ads = await q<AdLite>(`select id, number, name, caption, client_phone, ad_account_id, completed_at is not null as done,
+        coalesce(stopped_on, start_date + days)::text as ended
       from app.ads where deleted_at is null`);
     const links = open.map((c) => {
       const ad = matchCampaign(c, ads), old = swaps.length ? oldOf(c, ad) : undefined;
@@ -49,6 +51,22 @@ export async function autolink(q: Q) {
     from (select our_ad_id, sum(spend) as spend from app.campaigns where link = 'ours' group by our_ad_id) s
     where o.id = s.our_ad_id and o.spend is distinct from s.spend`);
   return open.length;
+}
+
+/** الإعلان لسه متسجل دلوقتي، وحملته كانت راحت بالرقم لإعلان تاني لنفس العميل: لو الاسم أو الكابشن بتاعه هو، ترجعله */
+export async function claimNew(q: Q, adId: string) {
+  const [a] = await q<{ name: string; caption: string | null }>('select name, caption from app.ads where id = $1 and deleted_at is null', [adId]);
+  if (!a) return;
+  const camps = await q<{ id: string; name: string; ad_account_id: string; ad_id: string; was_name: string; was_caption: string | null }>(
+    `select c.id, c.name, c.ad_account_id, c.ad_id, o.name as was_name, o.caption as was_caption
+     from app.ads a join app.ads o on o.client_phone = a.client_phone and o.id <> a.id and o.completed_at is null
+     join app.campaigns c on c.ad_id = o.id and c.link = 'ad' and c.swap_id is null and (a.ad_account_id is null or a.ad_account_id = c.ad_account_id)
+     where a.id = $1`, [adId]);
+  for (const c of camps) if (sameText(c, a) && !sameText(c, { name: c.was_name, caption: c.was_caption })) {
+    await q('update app.campaigns set ad_id = $2 where id = $1', [c.id, adId]);
+    await q(`update app.ads set spend = null where id = $1 and not exists (select 1 from app.campaigns where ad_id = $1)
+      and not exists (select 1 from app.ad_swaps where ad_id = $1)`, [c.ad_id]);
+  }
 }
 
 type Old = { id: string; key: string; name: string; meta_id: string | null; running: boolean; spend: number; link: string | null; swap_id: string | null; recent: boolean };

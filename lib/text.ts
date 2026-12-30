@@ -78,3 +78,6 @@ export const days = (n: number) => (n === 1 ? 'يوم' : n === 2 ? 'يومين' 
 export const SITE = 'https://www.aldab3marketingagency.com';
 /** أي لينك بيتبعت لحد يبقى بدومين الشركة، حتى لو الموقع مفتوح من لينك فيرسل القديم */
 export const siteOrigin = (o: string) => (o.endsWith('.vercel.app') ? SITE : o);
+
+export const RESULT: Record<string, string> = { messages: 'رسالة', purchases: 'عملية شراء', leads: 'عميل محتمل', views: 'مشاهدة', visits: 'زيارة للصفحة',
+  clicks: 'ضغطة على اللينك', engagement: 'تفاعل', likes: 'إعجاب بالصفحة', reach: 'شخص وصلهم', other: 'نتيجة' };

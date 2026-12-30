@@ -4,8 +4,9 @@ import { redirect } from 'next/navigation';
 import * as auth from '@/lib/auth';
 import { hashPassword, newToken, sha256 } from '@/lib/crypto';
 import { asMember, asSystem, type Q } from '@/lib/db';
-import { autolink, ingest } from '@/lib/ingest';
+import { autolink, ingest, claimNew } from '@/lib/ingest';
 import { sheetAccounts } from '@/lib/data';
+import { ingestPrivate } from '@/lib/private-sheet';
 import { parseFile, SheetError } from '@/lib/sheet';
 import { claimOld, swapAd as swap, undoSwap as undo } from '@/lib/swap';
 import { normalizePhone, parseAmount } from '@/lib/text';
@@ -76,6 +77,7 @@ export async function saveAd(f: FormData): Promise<State> {
   const camp = str(f, 'campaign');
   if (!id && me.role === 'admin' && isId(camp))
     await asMember(me.id, (q) => q(`update app.campaigns set link='ad', ad_id=$2 where id=$1 and link is null`, [camp, rows[0].id]));
+  if (!id) await asSystem((q) => claimNew(q, rows[0].id));
   await asSystem(autolink); // ممكن الحملة تكون في الشيت من قبل كده
   done();
   return { id: rows[0].id };
@@ -152,6 +154,27 @@ export async function uploadSheet(_: State, f: FormData): Promise<State> {
     console.error(e);
     return { error: 'معرفناش نقرا الملف. نزّله تاني من Ads Manager وجرب.' };
   }
+}
+
+/** شيت البرايفت: بصلاحية صاحبه، ومبيدخلش في حملات الشركة ولا حساباتها */
+export async function uploadPrivateSheet(_: State, f: FormData): Promise<State> {
+  const me = await auth.requireAdmin(), file = f.get('file');
+  if (!(file instanceof File) || !file.size) return { error: 'اختار الملف.' };
+  try {
+    const sheet = await parseFile(file.name, new Uint8Array(await file.arrayBuffer()));
+    const n = await asMember(me.id, (q) => ingestPrivate(q, sheet));
+    done();
+    return { ok: `اترفع ${n} حملة. محدش بيشوفهم غيرك.` };
+  } catch (e) {
+    if (e instanceof SheetError) return { error: e.message };
+    console.error(e);
+    return { error: 'معرفناش نقرا الملف. نزّله تاني من Ads Manager وجرب.' };
+  }
+}
+export async function clearPrivateSheet() {
+  await auth.requireAdmin();
+  await auth.run((q) => q('delete from app.private_campaigns where owner_id = app.me()'));
+  done();
 }
 
 /** تصليح رقم العميل على الحملة. بيفضل محفوظ مع كل شيت جديد */

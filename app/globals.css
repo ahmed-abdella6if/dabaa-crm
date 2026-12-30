@@ -120,7 +120,7 @@ dialog.view{width:min(900px,calc(100vw - 20px));padding:10px;background:var(--br
 
 /* الدخول وصفحة العميل */
 .door{min-height:100dvh;display:grid;grid-template-columns:1fr 1fr}
-.door .art{background:var(--brown-9);display:flex;justify-content:center;align-items:flex-end;padding:40px 30px 0;overflow:hidden}
+.door .art{background:var(--brown-9);display:flex;justify-content:center;align-items:flex-end;padding:40px 30px 0;overflow:hidden;position:sticky;top:0;height:100dvh}
 .door .art div{position:relative;width:min(470px,88%)}.door .art div::before{content:'';position:absolute;inset:-4% 2% auto;aspect-ratio:1;border-radius:50%;background:var(--yellow)}
 .door .art .m{position:relative;width:100%}
 .door .w{width:190px;margin-bottom:14px}
@@ -142,7 +142,7 @@ dialog.view{width:min(900px,calc(100vw - 20px));padding:10px;background:var(--br
   .hide-m{display:none!important}
   .hero{padding:22px 20px}.todo{grid-template-columns:minmax(0,1fr)}.todo a{padding:10px 14px}
   .door{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr}
-  .door .art{padding:18px 18px 0;height:190px;align-items:flex-start}.door .art div{width:230px}.door .w{width:150px;margin-bottom:4px}
+  .door .art{padding:18px 18px 0;height:190px;position:static;align-items:flex-start}.door .art div{width:230px}.door .w{width:150px;margin-bottom:4px}
   .door .form{align-content:start}
   .axis span:not(.k){visibility:hidden}
 }

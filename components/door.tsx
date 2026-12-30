@@ -2,7 +2,7 @@
 import { useActionState, useState } from 'react';
 import { CircleStop, MessageCircle, TrendingUp } from 'lucide-react';
 import { choosePassword, loginAdmin, loginStaff, track } from '@/app/actions';
-import { dayLabel, days, money, parseAmount, requestText, timeLabel, waPhone } from '@/lib/text';
+import { dayLabel, days, money, parseAmount, RESULT, requestText, timeLabel, waPhone } from '@/lib/text';
 import type { ClientAd, PastAd } from '@/lib/client';
 
 export function Door({ children }: { children: React.ReactNode }) {
@@ -57,8 +57,6 @@ export function StaffLogin({ slug, name }: { slug: string; name: string }) {
   );
 }
 
-const RESULT: Record<string, string> = { messages: 'رسالة', purchases: 'عملية شراء', leads: 'عميل محتمل', views: 'مشاهدة', visits: 'زيارة للصفحة',
-  clicks: 'ضغطة على اللينك', engagement: 'تفاعل', likes: 'إعجاب بالصفحة', reach: 'شخص وصلهم', other: 'نتيجة' };
 
 /** إيقاف أو زيادة ميزانية. الموقع مبيغيرش حاجة، بيفتح واتساب برسالة جاهزة بس */
 function Ask({ a, phone, whatsapp }: { a: ClientAd; phone: string; whatsapp: string }) {
@@ -116,12 +114,13 @@ function ClientCard({ a, phone, whatsapp }: { a: ClientAd; phone?: string; whats
 }
 
 const fullDay = (d: string) => d.split('-').map(Number).reverse().join('/');
+const adsCount = (n: number) => (n === 1 ? 'إعلان واحد' : n === 2 ? 'إعلانين' : `${n} ${n <= 10 ? 'إعلانات' : 'إعلان'}`);
 function History({ past, total, count }: { past: PastAd[]; total: number; count: number }) {
   return (
-    <section className="card stack"><div><h2 style={{ margin: 0 }}>إعلاناتك اللي فاتت</h2><p className="muted small">عملت معانا {count === 1 ? 'إعلان واحد' : count === 2 ? 'إعلانين' : `${count} ${count <= 10 ? 'إعلانات' : 'إعلان'}`}، وصرفوا كلهم {money(total)} ج.</p></div>
+    <section className="card stack"><div><h2 style={{ margin: 0 }}>إعلاناتك اللي فاتت</h2><p className="muted small">عملت معانا {adsCount(count)}، وصرفوا كلهم {money(total)} ج.</p></div>
       <div className="list">{past.map((p, i) => <div key={i} className="stack-s">
         <div className="row between"><b style={{ overflowWrap: 'anywhere' }}>{p.name}</b><b style={{ whiteSpace: 'nowrap' }}>{p.spend == null ? '—' : `${money(p.spend)} ج`}</b></div>
-        <p className="muted small">{p.kind === 'ad' ? 'بدأ' : p.kind === 'swap' ? 'اتبدّل' : 'آخر تحديث'} {fullDay(p.day)}{p.ends && ` وخلص ${fullDay(p.ends)}`}{p.results != null && <> · {money(p.results)} {RESULT[p.result_type ?? 'other'] ?? RESULT.other}</>}{p.kind === 'swap' && ' · صرفه محسوب مع الإعلان اللي بعده'}</p>
+        <p className="muted small">{p.kind === 'ad' ? 'بدأ' : p.kind === 'swap' ? 'اتبدّل' : 'آخر تحديث'} {fullDay(p.day)}{p.ends && ` وخلص ${fullDay(p.ends)}`}{p.results != null && <> · {money(p.results)} {RESULT[p.result_type ?? 'other'] ?? RESULT.other}</>}{p.inner && ' · صرفه محسوب مع الإعلان اللي بعده'}</p>
       </div>)}</div></section>
   );
 }
@@ -136,6 +135,7 @@ export function Track() {
         {s?.error && <p className="alert e" role="alert">{s.error}</p>}
         <button className="btn p" disabled={busy}>{busy ? 'ثواني…' : 'وريني إعلاني'}</button>
       </form>
+      {(s?.ads?.length ?? 0) > 1 && <h2 style={{ margin: 0 }}>شغال دلوقتي: {adsCount(s!.ads!.length)}</h2>}
       {s?.ads?.map((a, i) => <ClientCard key={i} a={a} phone={s.phone} whatsapp={s.whatsapp} />)}
       {!!s?.past?.length && <History past={s.past} total={s.total ?? 0} count={(s.ads?.length ?? 0) + s.past.length} />}
     </div>

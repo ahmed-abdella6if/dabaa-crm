@@ -3,12 +3,13 @@ import assert from 'node:assert/strict';
 import { asMember, asSystem, migrate, openLocal, openRemote, type Backend, type Q } from '../lib/db.ts';
 import { ingest } from '../lib/ingest.ts';
 import { parseCsv } from '../lib/sheet.ts';
-import { autolink } from '../lib/ingest.ts';
+import { autolink, claimNew } from '../lib/ingest.ts';
 import { claimOld, swapAd, undoSwap } from '../lib/swap.ts';
 import { checkPassword, hashPassword } from '../lib/crypto.ts';
 import { invited, inviteAdmin, usePasswordLink } from '../lib/invite.ts';
 import { requestText } from '../lib/text.ts';
 import { clientBoard } from '../lib/client.ts';
+import { ingestPrivate, privateCampaigns } from '../lib/private-sheet.ts';
 import { listAds, sheetAccounts } from '../lib/data.ts';
 
 let db: Backend, dab3: string, khaled: string, mona: string, mido: string, acc: string;
@@ -375,13 +376,13 @@ test('العميل يشوف ميزانية الحملة من الشيت، وبد
   await up([`مطعم ${phone},active,20,300,Daily,2099-02-09`, `حر ${loose},active,20,900,Lifetime,2099-03-01`]);
   assert.deepEqual(await seen(phone), [[300, 'daily', '2099-01-28', '2099-02-02']]);
   assert.deepEqual(await seen(loose), [[900, 'lifetime', null, '2099-03-01']]);
-  // حملتين لنفس الإعلان: واحدة ميزانيتها مش معروفة يبقى المجموع مش معروف
+  // حملتين لنفس الإعلان: كل واحدة بميزانيتها
   await up([`مطعم ${phone},active,20,300,Daily,`, `مطعم تاني ${phone},active,20,100,Daily,`, `حر ${loose},active,20,900,Lifetime,2099-03-01`]);
-  assert.equal((await seen(phone))[0][0], 400);
+  assert.deepEqual((await seen(phone)).map((a) => a[0]).sort(), [100, 300]);
   await up([`مطعم ${phone},active,20,300,Daily,`, `مطعم تاني ${phone},active,20,Using ad set budget,0,`, `حر ${loose},active,20,900,Lifetime,2099-03-01`]);
-  assert.equal((await seen(phone))[0][0], null);
+  assert.deepEqual((await seen(phone)).map((a) => a[0]).sort(), [300, null]);
   await sys((q) => q(`update app.ads set start_date = '2025-03-01', stopped_on = '2025-03-04' where id = $1`, [reg.id]));
-  assert.deepEqual((await sys((q) => clientBoard(q, phone))).past.map((p) => [p.day, p.ends]), [['2025-03-01', '2025-03-04']]);
+  assert.deepEqual((await sys((q) => clientBoard(q, phone))).past.map((p) => [p.day, p.ends]), [['2025-03-01', '2025-03-04'], ['2025-03-01', '2025-03-04']]);
 });
 
 test('المبلغ الكلي: ميزانية اليوم في الأيام، والتبديل محسوب، ومبيظهرش لو الصرف عدّاه', async () => {
@@ -406,4 +407,97 @@ test('المبلغ الكلي: ميزانية اليوم في الأيام، و�
   await sys((q) => claimOld(q, reg.id));
   await up([`سبع أيام ${phone},inactive,1800,100,Daily,,`, `النسخة الجديدة ${phone},active,20,100,Daily,,`, `حر ${loose},active,100,200,Daily,,`]);
   assert.deepEqual(await seen(phone), [[2200, 83]]);
+});
+
+const account = async (n: string) => (await sys((q) => q<{ id: string }>('insert into app.ad_accounts (name) values ($1) returning id', [n])))[0].id;
+const adOn = async (a: string, name: string, phone: string, extra: Record<string, any> = {}) => { const r = await addAd(mona, name, 1300, 1000, { phone, ...extra });
+  await sys((q) => q('update app.ads set ad_account_id = $2 where id = $1', [r.id, a])); return r; };
+const push = (a: string, rows: string[]) => sys((q) => ingest(q, parseCsv('Campaign name,Campaign delivery,Amount spent (EGP),Results\n' + rows.join('\n')), a, 'site', null));
+const board = (p: string) => sys((q) => clientBoard(q, p));
+
+test('أربع حملات برقم واحد: العميل يشوفهم أربعة، والصرف كله على نفس التحويل', async () => {
+  const a = await account('four'), p = '01055555601', c = (n: number, s = 'active', m = 1) => `بوست ${'أبجد'[n]} ${p},${s},${(n + 1) * 100 * m},${n + 1}`;
+  const reg = await adOn(a, 'عميل الأربعة', p);
+  await push(a, [0, 1, 2, 3].map((n) => c(n)));
+  let b = await board(p);
+  assert.deepEqual(b.ads.map((x) => [x.name, x.spend, x.results]), [['بوست د', 400, 4], ['بوست ج', 300, 3], ['بوست ب', 200, 2], ['بوست أ', 100, 1]]);
+  assert.equal(b.total, 1000);
+  assert.equal((await ad(reg.id)).spend, 1000);
+  await push(a, [c(0, 'active', 2), c(1, 'inactive'), c(2, 'inactive'), c(3, 'active', 2)]);
+  b = await board(p);
+  assert.deepEqual([b.ads.map((x) => x.name), b.past.map((x) => x.name).sort(), b.total], [['بوست د', 'بوست أ'], ['بوست ب', 'بوست ج'], 1500]);
+  await sys((q) => q('update app.ads set completed_at = now() where id = $1', [reg.id]));
+  b = await board(p);
+  assert.deepEqual([b.ads.length, b.past.length, b.total], [0, 4, 1500]);
+});
+
+test('حملة جديدة لعميل قديم: متتحسبش على إعلانه اللي خلص، وتظهر شغالة', async () => {
+  const a = await account('renew'), p = '01055555602';
+  const old = await adOn(a, 'القديم', p);
+  await push(a, [`قديم ${p},active,500,50`]);
+  await sys((q) => q('update app.ads set completed_at = now() where id = $1', [old.id]));
+  await push(a, [`جديد ${p},active,70,7`, `قديم ${p},inactive,500,50`]);
+  assert.equal((await ad(old.id)).spend, 500);
+  let b = await board(p);
+  assert.deepEqual([b.ads.map((x) => [x.name, x.spend]), b.past.map((x) => [x.name, x.spend]), b.total], [[['جديد', 70]], [['القديم', 500]], 570]);
+  // الموظف سجل الجديد: ياخد حملته هو بس
+  const fresh = await adOn(a, 'الجديد', p);
+  await push(a, [`جديد ${p},active,90,9`, `قديم ${p},inactive,500,50`]);
+  assert.deepEqual([(await ad(fresh.id)).spend, (await ad(old.id)).spend], [90, 500]);
+});
+
+test('إعلان أيامه خلصت ولسه متقفلش: حملة ظهرت بعده مبتتحسبش عليه، وحملته لو لسه شغالة تبان شغالة', async () => {
+  const a = await account('late'), p = '01055555603';
+  const old = await adOn(a, 'أيامه خلصت', p);
+  await push(a, [`أصلي ${p},active,500,5`]);
+  await sys((q) => q(`update app.ads set start_date = app.today() - 10 where id = $1`, [old.id]));
+  await push(a, [`أصلي ${p},active,510,5`, `بعده ${p},active,40,4`]);
+  assert.equal((await ad(old.id)).spend, 510);
+  let b = await board(p);
+  assert.deepEqual(b.ads.map((x) => [x.name, x.spend, x.remaining]), [['أيامه خلصت', 510, null], ['بعده', 40, null]]);
+  await push(a, [`بعده ${p},active,60,4`]);
+  b = await board(p);
+  assert.deepEqual([b.ads.map((x) => x.name), b.past.map((x) => x.name), b.total], [['بعده'], ['أيامه خلصت'], 570]);
+});
+
+test('حملات قديمة واقفة بنفس الرقم متتحسبش على إعلان جديد', async () => {
+  const a = await account('stale'), p = '01055555604';
+  await push(a, [`زمان ${p},inactive,800,8`, `دلوقتي ${p},active,30,3`]);
+  const reg = await adOn(a, 'المتسجل', p);
+  await sys(autolink);
+  assert.equal((await ad(reg.id)).spend, 30);
+});
+
+test('أربع إعلانات اتسجلوا واحد ورا التاني: كل حملة ترجع لإعلانها بالاسم، ومفيش كروت فاضية', async () => {
+  const a = await account('one-by-one'), p = '01055555605', rows = ['أ', 'ب', 'ج'].map((n, i) => `منتج ${n} ${p},active,${(i + 1) * 100},1`);
+  const x = await adOn(a, 'منتج أ', p);
+  await push(a, rows);
+  assert.equal((await ad(x.id)).spend, 600);
+  const y = await adOn(a, 'منتج ب', p);
+  await sys((q) => claimNew(q, y.id)); await sys(autolink);
+  const z = await adOn(a, 'اسم مختلف', p);
+  await sys((q) => claimNew(q, z.id)); await sys(autolink);
+  assert.deepEqual([(await ad(x.id)).spend, (await ad(y.id)).spend, (await ad(z.id)).spend], [400, 200, null]);
+  const b = await board(p);
+  assert.deepEqual([b.ads.map((c) => c.spend).sort(), b.total], [[100, 200, 300], 600]);
+});
+
+test('شيت البرايفت: صاحبه بس، ومبيلمسش الشركة، وشيت الشركة مبيدخلش فيه', async () => {
+  const H = 'Campaign name,Campaign delivery,Amount spent (EGP),Results\n', up = (who: string, rows: string[]) => as(who, (q) => ingestPrivate(q, parseCsv(H + rows.join('\n'))));
+  const count = async () => (await sys((q) => q<{ n: number }>('select count(*)::int as n from app.campaigns')))[0].n, before = await count();
+  await up(dab3, ['سر ضبع 01055555601,active,100,1', 'تاني,active,50,1']);
+  await up(khaled, ['سر خالد,active,70,1']);
+  assert.deepEqual((await as(dab3, privateCampaigns)).map((c) => c.spend), [100, 50]);
+  assert.deepEqual((await as(khaled, privateCampaigns)).map((c) => c.name), ['سر خالد']);
+  assert.equal((await as(mona, privateCampaigns)).length, 0);
+  await denied(as(mona, (q) => ingestPrivate(q, parseCsv(H + 'x,active,1,1'))));
+  await denied(as(khaled, (q) => q(`insert into app.private_campaigns (owner_id, key, name, running, spend) values ($1,'k','k',true,1)`, [dab3])));
+  assert.equal(await count(), before);
+  assert.ok(!JSON.stringify(await board('01055555601')).includes('سر'));
+  await up(dab3, ['سر ضبع 01055555601,active,120,1']);
+  assert.deepEqual((await as(dab3, privateCampaigns)).map((c) => [c.spend, c.running]), [[120, true], [50, false]]);
+  await assert.rejects(up(dab3, ['سر ضبع 01055555601,active,10,1']), /أقل/);
+  await assert.rejects(up(dab3, ['منتج أ 01055555605,active,100,1']), /شيت الشركة/);
+  await as(khaled, (q) => q('delete from app.private_campaigns'));
+  assert.equal((await as(dab3, privateCampaigns)).length, 2);
 });
