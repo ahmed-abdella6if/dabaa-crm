@@ -15,7 +15,7 @@ export async function GET(req: Request) {
   }
   const sheets: [string, string][] = [
     ['الإعلانات', `select number as "التفعيلة", name as "الحملة", client_phone as "التليفون", case client_type when 'new' then 'جديد' else 'قديم' end as "العميل", start_date::text as "بدأ", days as "أيام",
-      case status when 'active' then 'نشط' when 'waiting' then 'منتظر السحب' else 'خالص' end as "الحالة", transferred as "محول", net as "الصافي", spend as "صرف", profit as "المكسب", account_name as "الحساب", created_by_name as "الموظف", caption as "الكابشن", post_url as "اللينك" from app.ads_v order by number`],
+      case status when 'active' then 'نشط' when 'waiting' then 'منتظر السحب' else 'خالص' end as "الحالة", case when owner_id is null then 'الشركة' else 'ضبع' end as "تبع مين", transferred as "محول", net as "الصافي", spend as "صرف", profit as "المكسب", account_name as "الحساب", created_by_name as "الموظف", caption as "الكابشن", post_url as "اللينك" from app.ads_v order by number`],
     ['إعلانات اتبدلت', `select v.number as "التفعيلة", (s.at at time zone 'Africa/Cairo')::date::text as "اتبدّل يوم", s.name as "الإعلان القديم", s.spend::float8 as "القديم صرف", v.name as "الإعلان دلوقتي", s.post_url as "لينك القديم" from app.ad_swaps s join app.ads_v v on v.id=s.ad_id order by s.at`],
     ['إعلاناتنا', 'select date::text as "التاريخ", name as "الاسم", spend::float8 as "صرف" from app.our_ads order by date'],
     ['الالتزامات', 'select date::text as "التاريخ", name as "الاسم", amount::float8 as "المبلغ" from app.obligations order by date'],

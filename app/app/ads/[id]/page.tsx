@@ -14,9 +14,9 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   if (!ad) notFound();
   const mine = admin || ad.created_by === me.id;
   return <>
-    <div className="top"><div className="stack-s"><h1>{ad.name}</h1><p className="muted small">تفعيلة {ad.number} · {dayLabel(ad.start_date)} · {ad.created_by_name}</p></div><Status ad={ad} /></div>
+    <div className="top"><div className="stack-s"><h1>{ad.name}</h1><p className="muted small">تفعيلة {ad.number} · {dayLabel(ad.start_date)} · {ad.created_by_name}{ad.owner_id && ' · تبع ضبع'}</p></div><Status ad={ad} /></div>
     <div className="cols">
-      {mine ? <AdForm key={`${ad.id}-${ad.swaps[0]?.id ?? ''}`} ad={ad} accounts={d.acc.filter((a) => (a.active && !a.ours) || a.id === ad.ad_account_id)} today={cairoToday()} /> : <div className="card stack">{ad.caption && <p>{ad.caption}</p>}<Figs ad={ad} /><Links ad={ad} editable={false} /></div>}
+      {mine ? <AdForm dab3={!admin || me.private_kind === 'net'} key={`${ad.id}-${ad.swaps[0]?.id ?? ''}`} ad={ad} accounts={d.acc.filter((a) => (a.active && !a.ours) || a.id === ad.ad_account_id)} today={cairoToday()} /> : <div className="card stack">{ad.caption && <p>{ad.caption}</p>}<Figs ad={ad} /><Links ad={ad} editable={false} /></div>}
       <div className="stack" style={{ gap: 18 }}>
         <section className="card stack"><Figs ad={ad} /><Shots ad={ad} editable={mine} replace />{mine && ad.status !== 'done' && <div className="row wrap"><Finish ad={ad} /><SwapAd ad={ad} /></div>}{ad.post_url && <div className="row"><PostLink url={ad.post_url} /></div>}</section>
         <Swaps ad={ad} editable={mine} />

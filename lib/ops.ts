@@ -19,16 +19,18 @@ export async function writeAd(q: Q, me: Who, f: FormData, checkOnly = false): Pr
   const name = str(f, 'name').slice(0, 200), type = str(f, 'client_type'), start = str(f, 'start_date'), acc = str(f, 'ad_account_id');
   const phoneRaw = str(f, 'client_phone'), phone = normalizePhone(phoneRaw);
   const trRaw = str(f, 'transferred'), transferred = parseAmount(trRaw);
+  const dab3 = str(f, 'for') === 'dab3'; // تبع ضبع: صافي بس، من غير محول
   const net = parseAmount(str(f, 'net')), days = parseAmount(str(f, 'days'));
   if (!name) return { error: 'اكتب اسم الحملة.' };
   if (!phone) return { error: phoneRaw ? 'رقم التليفون مش مظبوط.' : 'اكتب رقم تليفون العميل.' };
   if (type !== 'new' && type !== 'old') return { error: 'اختار عميل جديد ولا قديم.' };
-  if (transferred == null || transferred <= 0 || transferred > MAX) return { error: 'اكتب العميل محول كام.' };
+  if (dab3 && me.role === 'admin' && me.private_kind !== 'net') return { error: 'الإعلان ده يسجله موظف أو ضبع نفسه.' };
+  if (!dab3 && (transferred == null || transferred <= 0 || transferred > MAX)) return { error: 'اكتب العميل محول كام.' };
   if (net == null || net <= 0 || net > MAX) return { error: 'اكتب الصافي.' };
   if (days == null || !Number.isInteger(days) || days < 1 || days > 365) return { error: 'عدد الأيام لازم يكون من 1 لـ 365.' };
   if (!isDate(start)) return { error: 'اختار تاريخ البداية.' };
   if (!isId(acc)) return { error: 'اختار الحساب الإعلاني.' };
-  const vals = [name, phone, str(f, 'caption').slice(0, 5000) || null, type, transferred, net, days, start, acc];
+  const vals = [name, phone, str(f, 'caption').slice(0, 5000) || null, type, dab3 ? null : transferred, net, days, start, acc];
   // التعديل مبيبعتش لينك: بيتضاف لوحده من زرار إضافة لينك
   const keep = !!id && !f.has('post_url');
   if (keep && isId(id) && !(await q('select 1 from app.ads where id = $1 and post_url is not null', [id])).length) return { error: 'ضيف لينك البوست الأول.' };
@@ -41,9 +43,9 @@ export async function writeAd(q: Q, me: Who, f: FormData, checkOnly = false): Pr
     ? q<{ id: string }>(`update app.ads set name=$1, client_phone=$2, caption=$3, client_type=$4, transferred=$5, net=$6, start_date=$8,
           ad_account_id=$9, stopped_on = case when $11::boolean then coalesce(stopped_on, app.today()) end,
           completed_at = case when days <> $7 and not $11::boolean and $8::date + $7::int > app.today() then null else completed_at end,
-          post_url=coalesce($12, post_url), days=$7 where id=$10 and deleted_at is null returning id`, [...vals, id, f.get('stopped') === 'on', url])
-    : q<{ id: string }>(`insert into app.ads (name, client_phone, caption, client_type, transferred, net, days, start_date, ad_account_id, post_url)
-          values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning id`, [...vals, url]));
+          post_url=coalesce($12, post_url), days=$7, owner_id = case when $13::boolean then app.dab3() end where id=$10 and deleted_at is null returning id`, [...vals, id, f.get('stopped') === 'on', url, dab3])
+    : q<{ id: string }>(`insert into app.ads (name, client_phone, caption, client_type, transferred, net, days, start_date, ad_account_id, post_url, owner_id)
+          values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10, case when $11::boolean then app.dab3() end) returning id`, [...vals, url, dab3]));
   if (!rows.length) return { error: 'مش مسموحلك تعدل الإعلان ده.' };
   const camp = str(f, 'campaign');
   if (!id && me.role === 'admin' && isId(camp))

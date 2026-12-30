@@ -42,7 +42,7 @@ function Dash({ s, acc, days, c, month }: { s: Awaited<ReturnType<typeof summary
   return <>
     <Period base="/app" month={month} />
     <section className="hero">
-      <div><p className="lab">صافي المكسب بعد المصاريف</p><p className="big">{money(s.clear)}</p><p className="lab">مكسب النهارده {money(c.today_profit)} من {c.today} إعلان</p></div>
+      <div><p className="lab">صافي المكسب بعد المصاريف</p><p className="big">{money(s.clear)}</p><p className="lab">مكسب النهارده {money(c.today_profit)} من {c.today_company} إعلان</p></div>
       <dl className="tiles">
         <div><dt>العملاء حولوا</dt><dd>{money(s.transferred)}</dd></div><div><dt>الصافي</dt><dd>{money(s.net)}</dd></div><div><dt>صرف زيادة</dt><dd>{money(s.over)}</dd></div>
         <div><dt>مكسب الإعلانات</dt><dd>{money(s.profit)}</dd></div><div><dt>الالتزامات وإعلاناتنا</dt><dd>{money(-(s.obligations + s.ours))}</dd></div><div><dt>الباقي بعد التحويش</dt><dd>{money(s.left)}</dd></div>

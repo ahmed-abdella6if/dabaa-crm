@@ -12,7 +12,8 @@ import { clientBoard } from '../lib/client.ts';
 import { ingestPrivate, privateCampaigns } from '../lib/private-sheet.ts';
 import { callTool, claudeOwner, TOOLS, type Ctx } from '../lib/claude.ts';
 import { addOursAccount, oursAccounts, oursCampaigns } from '../lib/ours.ts';
-import { adCampaigns, spendBoard, summary, listAds, sheetAccounts } from '../lib/data.ts';
+import { writeAd } from '../lib/ops.ts';
+import { adCampaigns, byAccount, counts, privateEntries, privateLeft, spendBoard, summary, listAds, sheetAccounts } from '../lib/data.ts';
 
 let db: Backend, dab3: string, khaled: string, mona: string, mido: string, acc: string;
 const as = <T>(id: string, fn: (q: Q) => Promise<T>) => asMember(id, fn, db);
@@ -673,4 +674,63 @@ test('كلود: يربط الحملات ويرفع الشيت', async () => {
   assert.match(await tool('upload_private_report', { csv: 'Campaign name,Campaign delivery,Amount spent (EGP)\nبرايفت كلود ضبع,active,77' }), /1 حملة/);
   assert.ok((await tool('my_private')).sheet_campaigns.some((x: any) => x.spend === 77));
   assert.ok(!(await as(khaled, privateCampaigns)).some((x) => x.spend === 77));
+});
+
+test('إعلان تبع ضبع: صافي بس، بره حسابات الشركة، وضبع واللي سجله بس يشوفوه', async () => {
+  const staff = { id: mona, role: 'staff' as const, private_kind: 'net' as const };
+  const form = (o: Record<string, string>) => { const f = new FormData(); for (const [k, v] of Object.entries({ name: 'بتاع ضبع', client_phone: '01088000111', client_type: 'new', net: '800', days: '4',
+    start_date: '2025-03-10', ad_account_id: acc, post_url: 'https://x.test/d', ...o })) f.set(k, v); return f; };
+  const save = (o: Record<string, string>, me: any = staff) => as(me.id, (q) => writeAd(q, me, form(o)));
+  const month = (who: string) => as(who, async (q) => [await summary(q, '2025-03'), await byAccount(q, '2025-03')]);
+  await sys((q) => q('update app.members set sees_all = true where id = $1', [mido]));
+  const [m0, k0, left0, c0] = [await month(dab3), await month(khaled), await as(dab3, privateLeft), await as(dab3, counts)];
+  assert.match((await save({ for: 'client' })).error!, /محول/); // إعلان العميل لسه لازم محول
+  assert.match((await save({ for: 'dab3', net: '' })).error!, /الصافي/);
+  assert.match((await save({ for: 'dab3' }, { id: khaled, role: 'admin', private_kind: 'balance' })).error!, /ضبع نفسه/);
+  const id = (await save({ for: 'dab3', transferred: '5000' })).id!; // حتى لو المحول اتبعت، مبيتسجلش
+  const seen = async (who: string) => (await as(who, (q) => listAds(q, { id }))).length;
+  assert.deepEqual([await seen(dab3), await seen(mona), await seen(khaled), await seen(mido)], [1, 1, 0, 0]);
+  const [a] = await as(dab3, (q) => listAds(q, { id }));
+  assert.deepEqual([a.transferred, a.net, a.profit, a.owner_id, a.client_phone, a.created_by_name], [null, 800, null, dab3, '01088000111', 'mona']);
+  // حسابات الشركة زي ما هي عند الاتنين، والصافي نزل في برايفت ضبع
+  assert.deepEqual([await month(dab3), await month(khaled)], [m0, k0]);
+  assert.equal(await as(dab3, privateLeft), left0 + 800);
+  assert.deepEqual((await as(dab3, (q) => privateEntries(q, '2025-03'))).map((e) => [e.name, e.net, e.auto, e.by]), [['بتاع ضبع', 800, true, 'mona']]);
+  assert.equal((await as(khaled, (q) => privateEntries(q, '2025-03'))).length, 0);
+  // شريكه ميقدرش يوصله ولا يعدّله ولا يحوّل إعلان شركة لضبع، والموظف التاني كمان
+  await as(mona, (q) => q(`insert into app.files (kind, ad_id, path, mime) values ('activation',$1,'pd','image/webp')`, [id]));
+  for (const who of [khaled, mido]) {
+    assert.equal((await as(who, (q) => q('update app.ads set net = 1 where id = $1 returning id', [id]))).length, 0);
+    assert.equal((await as(who, (q) => q('select 1 from app.files where ad_id = $1', [id]))).length, 0);
+    assert.equal((await as(who, (q) => q('select 1 from app.ad_links where ad_id = $1', [id]))).length, 0);
+  }
+  const co = await addAd(mona, 'شركة لضبع', 1300, 1000, { start: '2025-04-01' });
+  await denied(as(khaled, (q) => q('update app.ads set transferred = null, owner_id = $2 where id = $1', [co.id, dab3])));
+  await denied(as(mona, (q) => q(`insert into app.ads (name, client_type, net, days, owner_id) values ('x','new',1,1,$1)`, [khaled])));
+  // حملته بتتربط برقم العميل، والعميل يشوفه، والشريك ميشوفش الحملة
+  await sys((q) => q('update app.ads set start_date = app.today() where id = $1', [id]));
+  await sys((q) => ingest(q, parseCsv('Campaign name,Campaign delivery,Amount spent (EGP)\nحملة_ضبع 01088000111,active,790'), acc, 'site', null));
+  assert.equal((await ad(id)).spend, 790);
+  assert.equal((await as(khaled, (q) => q(`select 1 from app.campaigns where name like 'حملة_ضبع%'`))).length, 0);
+  assert.equal((await as(khaled, (q) => adCampaigns(q, id))).length, 0);
+  assert.equal((await as(mido, (q) => adCampaigns(q, id))).length, 0);
+  assert.equal((await as(mona, (q) => adCampaigns(q, id))).length, 1);
+  assert.ok(JSON.stringify(await board('01088000111')).includes('790'));
+  assert.ok(!JSON.stringify(await as(khaled, spendBoard)).includes('بتاع ضبع'));
+  // مش بيطلع "محولش"، بس بيطلع لضبع إنه قرب يخلص
+  const b = await as(dab3, spendBoard);
+  assert.ok(!b.unpaid.some((x) => x.id === id) && b.near.some((x) => x.id === id && !x.unpaid));
+  assert.equal((await as(dab3, counts)).unpaid, c0.unpaid);
+  // كلود
+  const s = await tool('search_ads', { search: '01088000111' });
+  assert.deepEqual([s.totals.ads, s.dab3_totals.net, s.ads[0].for_dab3], [0, 800, true]);
+  assert.ok((await tool('my_private', { month: 'all' })).ads.some((x: any) => x.ad_number === a.number && x.net === 800));
+  assert.match(await tool('add_ad', { name: 'ضبع كلود', client_phone: '01088000222', client_type: 'old', net: 300, days: 2, ad_account: 'a', post_url: 'https://x.test/k', for_dab3: true }), /معاينة.*تبع ضبع.*الصافي 300/s);
+  await tool('update_ad', { number: a.number, net: 900, confirmed: true });
+  assert.deepEqual((({ net, transferred, owner_id }) => [net, transferred, owner_id])((await as(dab3, (q) => listAds(q, { id })))[0]), [900, null, dab3]);
+  // اتسجل غلط: الموظف يرجّعه إعلان عميل
+  await save({ id, for: 'client', transferred: '1200' });
+  assert.equal(await seen(khaled), 1);
+  assert.equal(await as(dab3, privateLeft), left0);
+  await sys((q) => q('update app.members set sees_all = false where id = $1', [mido]));
 });

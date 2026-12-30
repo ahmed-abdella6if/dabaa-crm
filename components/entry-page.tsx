@@ -1,5 +1,5 @@
 import { requireAdmin, run } from '@/lib/auth';
-import { entries, type Entry } from '@/lib/data';
+import { entries, privateEntries, type Entry } from '@/lib/data';
 import type { Q } from '@/lib/db';
 import { cairoToday, dayLabel } from '@/lib/text';
 import { Empty, Period, readMonth, type SP } from './bits';
@@ -15,7 +15,7 @@ export async function EntryPage<X>({ kind, path, title, note, add, empty, fields
 }) {
   await requireAdmin();
   const month = readMonth((await sp).m), today = cairoToday();
-  const { rows, x } = await run(async (q) => ({ rows: await entries(q, kind, month), x: (extra ? await extra(q, month) : undefined) as X }));
+  const { rows, x } = await run(async (q) => ({ rows: kind === 'private' ? await privateEntries(q, month) : await entries(q, kind, month), x: (extra ? await extra(q, month) : undefined) as X }));
   const st = stats(rows, x);
   const list = (rs: Entry[], t: string, fs: (e: Entry) => Field[], ln: (e: Entry) => React.ReactNode, none: string) => rs.length ? <div className="list">{rs.map((e) => <div key={e.id} className="row"><div className="grow"><p className="b" style={{ overflowWrap: 'anywhere' }}>{e.name}</p><span className="small muted">{dayLabel(e.date)}</span></div>{ln(e)}
     {!e.auto && <><EntryButton kind={kind} title={t} fields={fs(e)} today={today} shot={shot} value={e} /><DeleteEntry kind={kind} id={e.id} name={e.name} /></>}</div>)}</div> : <Empty>{none}</Empty>;
