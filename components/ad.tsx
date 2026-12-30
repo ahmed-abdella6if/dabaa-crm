@@ -2,8 +2,8 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useRef, useState, useTransition } from 'react';
-import { Check, Circle, Copy, ExternalLink, MessageCircle, Pencil, RefreshCw, Trash2, Undo2 } from 'lucide-react';
-import { deleteAd, finishAd, saveAd, swapAd, toggleReview, undoSwap } from '@/app/actions';
+import { Check, Circle, Copy, ExternalLink, MessageCircle, Pencil, Plus, RefreshCw, Trash2, Undo2 } from 'lucide-react';
+import { addLink, deleteAd, finishAd, saveAd, swapAd, toggleReview, undoSwap } from '@/app/actions';
 import type { Ad } from '@/lib/data';
 import { dayLabel, days, money, parseAmount, siteOrigin, waPhone } from '@/lib/text';
 import { Drop, Pick, sendShot, View } from './shots';
@@ -148,6 +148,34 @@ export function Swaps({ ad, editable }: { ad: Ad; editable: boolean }) {
     </section>
   );
 }
+const short = (u: string) => u.replace(/^https?:\/\/(www\.)?/, '');
+/** لينكات البوست: الحالي فوق، والقديم سجل تحته. جوه فورم التعديل، فمن غير form خاصة بيها */
+export function Links({ ad, editable }: { ad: Ad; editable: boolean }) {
+  const r = useRouter();
+  const [open, setOpen] = useState(!ad.post_url && editable);
+  const [v, setV] = useState('');
+  const [st, set] = useState<{ err?: string; ok?: string }>({});
+  const [busy, go] = useTransition();
+  const save = () => go(async () => {
+    const s = await addLink(ad.id, v).catch(() => ({ error: 'محفظش. اتأكد من النت وجرب تاني.', ok: undefined }));
+    set({ err: s.error, ok: s.ok });
+    if (!s.error) { setV(''); r.refresh(); } // الخانة بتفضل مفتوحة عشان اللي بعده
+  });
+  const row = (url: string, day: string | null, by: string | null, now: boolean) => <div key={url} className="stack-s">
+    <a className="ltr small" style={{ overflowWrap: 'anywhere', textAlign: 'end', textDecoration: 'underline' }} href={url} target="_blank" rel="noopener noreferrer">{short(url).slice(0, 90)}</a>
+    <div className="row between small muted"><span>{day && `اتضاف ${dayLabel(day)}`}{by && ` · ${by}`}</span>{now && <span className="pill active">الحالي</span>}</div></div>;
+  return (
+    <div className="field"><span>لينك البوست</span>
+      <div className="stack-s">
+        {ad.post_url && row(ad.post_url, ad.link_day, ad.link_by, true)}
+        {ad.links.length > 0 && <details open={ad.links.length <= 3}><summary>اللينكات القديمة ({ad.links.length})</summary><div className="list">{ad.links.map((l) => row(l.url, l.day, l.by, false))}</div></details>}
+        {editable && (open ? <div className="row"><input className="input ltr grow" inputMode="url" placeholder="https://" aria-label="لينك البوست الجديد" value={v} onChange={(e) => { setV(e.target.value); set({}); }}
+          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (!busy) save(); } }} /><button type="button" className="btn" disabled={busy || !v.trim()} onClick={save}>{busy ? 'بيتحفظ…' : 'ضيف'}</button></div>
+          : <div><button type="button" className="btn s" onClick={() => setOpen(true)}><Plus size={17} />إضافة لينك</button></div>)}
+        {st.err && <p className="alert e" role="alert">{st.err}</p>}{st.ok && <p className="alert k" role="status">{st.ok}</p>}
+      </div></div>
+  );
+}
 export function ClientLink({ phone }: { phone: string }) {
   const [ok, set] = useState(false);
   const text = () => `أهلًا، ده لينك متابعة إعلانك:\n${siteOrigin(location.origin)}\nاكتب رقم تليفونك ${phone} وهتشوف إعلانك جاب كام نتيجة وفاضله كام يوم.`;
@@ -211,7 +239,7 @@ export function AdForm({ ad, accounts, today, pre }: { ad?: Ad; pre?: Prefill; a
       <div className="field"><span>العميل</span><div className="seg" role="radiogroup" aria-label="العميل">
         <label><input type="radio" name="client_type" value="new" defaultChecked={ad?.client_type === 'new'} required />عميل جديد</label>
         <label><input type="radio" name="client_type" value="old" defaultChecked={ad?.client_type === 'old'} />عميل قديم</label></div></div>
-      <label className="field"><span>لينك البوست</span><input className="input ltr" name="post_url" inputMode="url" placeholder="https://" defaultValue={ad?.post_url ?? ''} required /></label>
+      {ad ? <Links ad={ad} editable /> : <label className="field"><span>لينك البوست</span><input className="input ltr" name="post_url" inputMode="url" placeholder="https://" required /></label>}
       <div className="grid2">
         <label className="field"><span>محول كام</span><input className="input" name="transferred" inputMode="decimal" value={t} onChange={(e) => setT(e.target.value)} required /><small>اللي العميل دفعه كله</small></label>
         <label className="field"><span>الصافي كام</span><input className="input" name="net" inputMode="decimal" value={n} onChange={(e) => setN(e.target.value)} required /><small>ميزانية الإعلان</small></label>

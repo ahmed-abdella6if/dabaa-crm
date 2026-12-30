@@ -563,3 +563,22 @@ test('حساب إعلاناتنا: مبيتلخبطش مع حسابات العم
   await assert.rejects(sys((q) => ingest(q, csv(['إعلان لينا,active,60']), client, 'site', null)), /إعلاناتنا/);
   await denied(as(mona, (q) => q('update app.ad_accounts set ours = true')));
 });
+
+test('لينكات البوست: الجديد مكان القديم، والقديم كله محفوظ ومحدش يعدّله', async () => {
+  const { id } = await addAd(mona, 'لينكات', 1300, 1000);
+  await sys((q) => q('update app.members set sees_all = false where id = $1', [mido]));
+  const set = (who: string, url: string) => as(who, (q) => q('update app.ads set post_url = $2 where id = $1 returning id', [id, url]));
+  const get = async (who = mona) => { const [a] = await as(who, (q) => listAds(q, { id })); return a && [a.post_url, a.link_by, a.links.map((l) => [l.url, l.by])]; };
+  assert.deepEqual(await get(), [null, null, []]);
+  await set(mona, 'https://x.test/1'); await set(mona, 'https://x.test/2'); await set(khaled, 'https://x.test/3');
+  assert.deepEqual(await get(), ['https://x.test/3', 'khaled', [['https://x.test/2', 'mona'], ['https://x.test/1', 'mona']]]);
+  await set(mona, 'https://x.test/3'); // نفسه: مفيش سطر جديد
+  await set(mona, 'https://x.test/1'); // رجع للأول
+  assert.deepEqual(await get(), ['https://x.test/1', 'mona', [['https://x.test/3', 'khaled'], ['https://x.test/2', 'mona']]]);
+  assert.equal((await set(mido, 'https://x.test/9')).length, 0);
+  assert.equal((await as(mido, (q) => q('select 1 from app.ad_links where ad_id = $1', [id]))).length, 0);
+  await denied(as(mona, (q) => q('delete from app.ad_links')));
+  await denied(as(mona, (q) => q(`insert into app.ad_links (ad_id, url) values ($1, 'https://x.test/z')`, [id])));
+  assert.equal(await as(mona, (q) => swapAd(q, id, { spend: 100, name: 'لينكات 2', caption: null, url: 'https://x.test/4', days: 3 })), null);
+  assert.equal((await as(mona, (q) => listAds(q, { id })))[0].links.length, 3);
+});

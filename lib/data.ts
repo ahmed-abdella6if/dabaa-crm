@@ -8,6 +8,8 @@ export type Ad = {
   ad_account_id: string | null; account_name: string | null; created_by: string; created_by_name: string;
   status: 'active' | 'waiting' | 'done'; remaining: number; over: number; profit: number | null;
   post_url: string | null; swaps: Swap[];
+  /** اللينكات القديمة، الأحدث الأول. الحالي في post_url */
+  links: { url: string; day: string; by: string | null }[]; link_day: string | null; link_by: string | null;
   shots: Shot[]; reviews: string[];
 };
 
@@ -23,8 +25,13 @@ const AD = `select v.id, v.number, v.name, v.client_phone, v.caption, v.client_t
       'stop_shot', (select f.id from app.files f where f.ad_id = s.ad_id and f.kind = 'swap' and f.created_at >= s.at and (s.next is null or f.created_at < s.next) order by f.created_at desc limit 1),
       'act_shot', (select f.id from app.files f where f.ad_id = s.ad_id and f.kind = 'activation' and f.created_at < s.at and (s.prev is null or f.created_at >= s.prev) order by f.created_at desc limit 1)
     ) order by s.at desc) from (select *, lead(at) over (order by at) as next, lag(at) over (order by at) as prev from app.ad_swaps where ad_id = v.id) s), '[]') as swaps,
+  coalesce((select json_agg(json_build_object('url', l.url, 'day', (l.at at time zone 'Africa/Cairo')::date, 'by', app.member_name(l.created_by)) order by l.id desc)
+    from (select distinct on (url) * from app.ad_links where ad_id = v.id order by url, id desc) l where l.url is distinct from v.post_url), '[]') as links,
+  cur.day as link_day, cur.by as link_by,
   coalesce((select json_agg(member_id) from app.ad_reviews where ad_id = v.id), '[]') as reviews
-  from app.ads_v v`;
+  from app.ads_v v
+  left join lateral (select (at at time zone 'Africa/Cairo')::date::text as day, app.member_name(created_by) as by
+    from app.ad_links where ad_id = v.id and url = v.post_url order by id desc limit 1) cur on true`;
 
 /** $1 = شهر YYYY-MM أو null = من الأول */
 const inMonth = (col: string) => `($1::text is null or to_char(${col}, 'YYYY-MM') = $1)`;

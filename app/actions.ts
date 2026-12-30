@@ -63,15 +63,18 @@ export async function saveAd(f: FormData): Promise<State> {
   if (!isDate(start)) return { error: 'اختار تاريخ البداية.' };
   if (!isId(acc)) return { error: 'اختار الحساب الإعلاني.' };
   const vals = [name, phone, str(f, 'caption').slice(0, 5000) || null, type, transferred, net, days, start, acc];
-  const url = link(str(f, 'post_url'));
-  if (url === null) return { error: 'حط لينك البوست.' };
+  // التعديل مبيبعتش لينك: بيتضاف لوحده من زرار إضافة لينك
+  const keep = !!id && !f.has('post_url');
+  if (keep && isId(id) && !(await auth.run((q) => q('select 1 from app.ads where id = $1 and post_url is not null', [id]))).length) return { error: 'ضيف لينك البوست الأول.' };
+  const url = keep ? null : link(str(f, 'post_url'));
+  if (!keep && url === null) return { error: 'حط لينك البوست.' };
   if (url === undefined) return { error: 'لينك البوست مش مظبوط. انسخه من فيسبوك أو انستجرام.' };
 
   const rows = await asMember(me.id, (q) => id
     ? q<{ id: string }>(`update app.ads set name=$1, client_phone=$2, caption=$3, client_type=$4, transferred=$5, net=$6, start_date=$8,
           ad_account_id=$9, stopped_on = case when $11::boolean then coalesce(stopped_on, app.today()) end,
           completed_at = case when days <> $7 and not $11::boolean and $8::date + $7::int > app.today() then null else completed_at end,
-          post_url=$12, days=$7 where id=$10 and deleted_at is null returning id`, [...vals, id, f.get('stopped') === 'on', url])
+          post_url=coalesce($12, post_url), days=$7 where id=$10 and deleted_at is null returning id`, [...vals, id, f.get('stopped') === 'on', url])
     : q<{ id: string }>(`insert into app.ads (name, client_phone, caption, client_type, transferred, net, days, start_date, ad_account_id, post_url)
           values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning id`, [...vals, url]));
   if (!rows.length) return { error: 'مش مسموحلك تعدل الإعلان ده.' };
@@ -82,6 +85,21 @@ export async function saveAd(f: FormData): Promise<State> {
   await asSystem(autolink); // ممكن الحملة تكون في الشيت من قبل كده
   done();
   return { id: rows[0].id };
+}
+
+/** لينك جديد مكان القديم. القديم بيفضل في السجل، ومفيش حد للعدد */
+export async function addLink(id: string, raw: string): Promise<State> {
+  await auth.requireMember();
+  const url = link(raw.trim());
+  if (!isId(id)) return { error: 'الإعلان ده مش موجود.' };
+  if (url === null) return { error: 'حط لينك البوست.' };
+  if (url === undefined) return { error: 'لينك البوست مش مظبوط. انسخه من فيسبوك أو انستجرام.' };
+  const [a] = await auth.run((q) => q<{ post_url: string | null }>('select post_url from app.ads where id = $1 and deleted_at is null', [id]));
+  if (a?.post_url === url) return { error: 'اللينك ده هو الحالي أصلًا.' };
+  const r = await auth.run((q) => q('update app.ads set post_url = $2 where id = $1 and deleted_at is null returning id', [id, url]));
+  if (!r.length) return { error: 'مش مسموحلك تعدل الإعلان ده.' };
+  done();
+  return { ok: 'اللينك الجديد بقى هو الحالي.' };
 }
 
 /** نفس العميل ونفس الفلوس، بإعلان جديد مكان القديم */
