@@ -2,7 +2,7 @@ import type { Q } from './db.ts';
 
 export type Shot = { id: string; kind: string };
 export type Swap = { id: string; day: string; name: string; caption: string | null; post_url: string | null; spend: number; stop_shot: string | null; act_shot: string | null };
-export type AdFor = 'client' | 'dab3' | 'khaled';
+export type AdFor = 'client' | 'main' | 'menna' | 'dab3' | 'khaled';
 export type Ad = {
   id: string; number: number; name: string; client_phone: string | null; caption: string | null; client_type: 'new' | 'old';
   transferred: number | null; net: number; spend: number | null; days: number; start_date: string; stopped_on: string | null;
@@ -20,7 +20,7 @@ export type Ad = {
 const AD = `select v.id, v.number, v.name, v.client_phone, v.caption, v.client_type, v.transferred, v.net, v.spend, v.days,
   v.start_date::text as start_date, v.stopped_on::text as stopped_on, v.ad_account_id, v.account_name, v.created_by, v.created_by_name,
   v.status, v.remaining, v.over, v.profit, v.post_url, v.owner_id,
-  case when v.owner_id is null then 'client' when v.owner_id = app.partner('net') then 'dab3' else 'khaled' end as for,
+  case when v.owner_id is null then coalesce(v.line, 'client') when v.owner_id = app.partner('net') then 'dab3' else 'khaled' end as for,
   coalesce((select json_agg(json_build_object('id', n.id, 'body', n.body, 'at', to_char(n.at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), 'by', app.member_name(n.created_by), 'by_id', n.created_by,
       'reviews', coalesce((select json_agg(json_build_object('id', r.member_id, 'name', app.member_name(r.member_id)) order by r.at) from app.note_reviews r where r.note_id = n.id), '[]'::json)) order by n.at desc)
     from app.ad_notes n where n.ad_id = v.id), '[]') as notes,

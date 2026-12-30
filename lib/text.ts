@@ -81,5 +81,5 @@ export const siteOrigin = (o: string) => (o.endsWith('.vercel.app') ? SITE : o);
 
 export const RESULT: Record<string, string> = { messages: 'رسالة', purchases: 'عملية شراء', leads: 'عميل محتمل', views: 'مشاهدة', visits: 'زيارة للصفحة',
   clicks: 'ضغطة على اللينك', engagement: 'تفاعل', likes: 'إعجاب بالصفحة', reach: 'شخص وصلهم', other: 'نتيجة' };
-/** الإعلان ده لمين */
-export const FOR = { client: 'إعلان عميل', dab3: 'تبع ضبع', khaled: 'تبع خالد' } as const;
+/** الإعلان ده لمين. client = إعلان قديم من قبل ما نقسم الأرقام */
+export const FOR = { client: 'إعلان عميل', main: 'الرقم الأساسي', menna: 'رقم منة', dab3: 'تبع ضبع', khaled: 'تبع خالد' } as const;

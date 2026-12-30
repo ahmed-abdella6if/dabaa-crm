@@ -204,7 +204,7 @@ export function AdCard({ ad, me, admins }: { ad: Ad; me: Me; admins: Admins }) {
   const mine = me.admin || ad.created_by === me.id;
   return (
     <article className="card ad">
-      <div className="row between wrap"><span className="row wrap"><Status ad={ad} />{ad.swaps.length > 0 && <span className="pill">اتبدّل</span>}{ad.owner_id && <span className="pill new">{FOR[ad.for]}</span>}{ad.notes.length > 0 && <span className="pill waiting">ملاحظة</span>}</span><span className={`pill ${ad.client_type === 'new' ? 'new' : ''}`}>{ad.client_type === 'new' ? 'عميل جديد' : 'عميل قديم'}</span></div>
+      <div className="row between wrap"><span className="row wrap"><Status ad={ad} />{ad.swaps.length > 0 && <span className="pill">اتبدّل</span>}{ad.for !== 'client' && <span className={`pill ${ad.owner_id ? 'new' : ''}`}>{FOR[ad.for]}</span>}{ad.notes.length > 0 && <span className="pill waiting">ملاحظة</span>}</span><span className={`pill ${ad.client_type === 'new' ? 'new' : ''}`}>{ad.client_type === 'new' ? 'عميل جديد' : 'عميل قديم'}</span></div>
       <div><h3><Link href={`/app/ads/${ad.id}`}>{ad.name}</Link></h3>
         <p className="muted small">تفعيلة {ad.number} · {dayLabel(ad.start_date)}{ad.account_name && <> · <bdi>{ad.account_name}</bdi></>} · {ad.created_by_name}</p></div>
       <Shots ad={ad} editable={mine} />
@@ -225,9 +225,9 @@ export function AdForm({ ad, accounts, today, pre, who }: { ad?: Ad; who: 'staff
   const [savedId, setSavedId] = useState(ad?.id ?? '');
   const [t, setT] = useState(ad?.transferred == null ? '' : String(ad.transferred));
   const [n, setN] = useState(ad ? String(ad.net) : '');
-  const [whose, setWhose] = useState<AdFor>(ad?.for ?? 'client');
-  const own = whose !== 'client'; // صافي بس، من غير محول
-  const choices: AdFor[] = who === 'staff' ? ['client', 'dab3', 'khaled'] : ['client', who];
+  const [whose, setWhose] = useState<AdFor | null>(ad?.for ?? null);
+  const own = whose === 'dab3' || whose === 'khaled'; // صافي بس، من غير محول
+  const choices: AdFor[] = who === 'staff' ? ['main', 'menna', 'dab3', 'khaled'] : ['main', 'menna', who];
   const tv = parseAmount(t), nv = parseAmount(n);
   return (
     <form className="card stack" style={{ maxWidth: 720 }} onChange={() => st.ok && set({})} onSubmit={async (e) => {
@@ -245,8 +245,8 @@ export function AdForm({ ad, accounts, today, pre, who }: { ad?: Ad; who: 'staff
       } catch (x: any) { set({ err: x?.message?.includes('الصورة') || x?.message?.includes('اسكرين') ? `الإعلان اتحفظ، بس ${x.message}` : 'محفظش. اتأكد من النت وجرب تاني.' }); }
     }}>
       {pre && <><input type="hidden" name="campaign" value={pre.campaign} /><p className="alert k">هيتربط بحملة: <bdi>{pre.title}</bdi></p></>}
-      <div className="field"><span>الإعلان ده لمين؟</span><div className="seg" role="radiogroup" aria-label="الإعلان ده لمين؟">
-        {choices.map((k) => <label key={k}><input type="radio" name="for" value={k} checked={whose === k} onChange={() => setWhose(k)} />{FOR[k]}</label>)}</div>
+      <div className="field"><span>الإعلان ده لمين؟</span><div className={`seg ${choices.length > 3 ? 'four' : ''}`} role="radiogroup" aria-label="الإعلان ده لمين؟">
+        {choices.map((k) => <label key={k}><input type="radio" name="for" value={k} checked={whose === k} onChange={() => setWhose(k)} required={!ad} />{FOR[k]}</label>)}</div>
         {own && <small>اكتب الصافي بس. مش هيدخل في حسابات الشركة، ومش هيشوفه غير {whose === 'dab3' ? 'ضبع' : 'خالد'} واللي سجله.</small>}</div>
       <label className="field"><span>اسم الحملة</span><input className="input" name="name" defaultValue={ad?.name ?? pre?.name} required maxLength={200} /><small>زي ما هو على Ads Manager</small></label>
       <label className="field"><span>رقم تليفون العميل</span><input className="input ltr" name="client_phone" type="tel" inputMode="tel" placeholder="01" defaultValue={ad?.client_phone ?? pre?.phone ?? ''} required /><small>عشان يتابع إعلانه بيه</small></label>
