@@ -12,6 +12,7 @@ import { clientBoard } from '../lib/client.ts';
 import { ingestPrivate, privateCampaigns } from '../lib/private-sheet.ts';
 import { callTool, claudeOwner, TOOLS, type Ctx } from '../lib/claude.ts';
 import { addOursAccount, oursAccounts, oursCampaigns } from '../lib/ours.ts';
+import { matchCampaign } from '../lib/match.ts';
 import { writeAd, writeNote } from '../lib/ops.ts';
 import { adCampaigns, byAccount, counts, daily, dayAds, openCampaigns, pendingNotes, privateEntries, privateLeft, spendBoard, summary, listAds, sheetAccounts } from '../lib/data.ts';
 
@@ -20,6 +21,7 @@ const as = <T>(id: string, fn: (q: Q) => Promise<T>) => asMember(id, fn, db);
 const sys = <T>(fn: (q: Q) => Promise<T>) => asSystem(fn, db);
 const denied = (p: Promise<unknown>) => assert.rejects(p, /permission denied|row-level security/);
 
+let typed = 50000; // أرقام التفعيلة اللي بتتكتب في الفورم
 const addAd = (who: string, name: string, t: number | null, net: number, extra: Record<string, any> = {}) =>
   as(who, async (q) => (await q<{ id: string; number: number }>(
     `insert into app.ads (name, client_type, transferred, net, days, caption, client_phone, start_date, ad_account_id)
@@ -629,7 +631,7 @@ test('كلود: مفيش تعديل غير بعد الموافقة، وكله م
   const log = async (who = dab3) => (await as(who, (q) => q<any>('select what from app.claude_log'))).length;
   const count = async () => (await as(dab3, (q) => q('select 1 from app.ads'))).length;
   const last = async () => (await sys((q) => q<any>('select last_value::int as v from app.ad_number_seq')))[0].v;
-  const a = { name: 'من كلود 01077000333', client_phone: '٠١٠٧٧٠٠٠٣٣٣', client_type: 'new', line: 'main', transferred: 2000, net: 1500, days: 5, ad_account: 'a', post_url: 'facebook.com/x/1' };
+  const a = { activation: 90001, name: 'من كلود 01077000333', client_phone: '٠١٠٧٧٠٠٠٣٣٣', client_type: 'new', line: 'main', transferred: 2000, net: 1500, days: 5, ad_account: 'a', post_url: 'facebook.com/x/1' };
   const [n0, s0, l0] = [await count(), await last(), await log()];
   assert.match(await tool('add_ad', a), /معاينة.*المكسب 500/s);
   assert.match(await tool('add_ad', { ...a, confirmed: 'true' }), /معاينة/); // لازم true بجد
@@ -678,7 +680,7 @@ test('كلود: يربط الحملات ويرفع الشيت', async () => {
 
 test('إعلان تبع ضبع: صافي بس، بره حسابات الشركة، وضبع واللي سجله بس يشوفوه', async () => {
   const staff = { id: mona, role: 'staff' as const, private_kind: 'net' as const };
-  const form = (o: Record<string, string>) => { const f = new FormData(); for (const [k, v] of Object.entries({ name: 'بتاع ضبع', client_phone: '01088000111', client_type: 'new', net: '800', days: '4',
+  const form = (o: Record<string, string>) => { const f = new FormData(); for (const [k, v] of Object.entries({ activation: String(++typed), name: 'بتاع ضبع', client_phone: '01088000111', client_type: 'new', net: '800', days: '4',
     start_date: '2025-03-10', ad_account_id: acc, post_url: 'https://x.test/d', ...o })) f.set(k, v); return f; };
   const save = (o: Record<string, string>, me: any = staff) => as(me.id, (q) => writeAd(q, me, form(o)));
   const month = (who: string) => as(who, async (q) => [await summary(q, '2025-03'), await byAccount(q, '2025-03')]);
@@ -725,7 +727,7 @@ test('إعلان تبع ضبع: صافي بس، بره حسابات الشركة
   const s = await tool('search_ads', { search: '01088000111' });
   assert.deepEqual([s.totals.ads, s.dab3_totals.net, s.ads[0].for_dab3], [0, 800, true]);
   assert.ok((await tool('my_private', { month: 'all' })).ads.some((x: any) => x.ad_number === a.number && x.net === 800));
-  assert.match(await tool('add_ad', { name: 'ضبع كلود', client_phone: '01088000222', client_type: 'old', net: 300, days: 2, ad_account: 'a', post_url: 'https://x.test/k', for_dab3: true }), /معاينة.*تبع ضبع.*الصافي 300/s);
+  assert.match(await tool('add_ad', { activation: 90002, name: 'ضبع كلود', client_phone: '01088000222', client_type: 'old', net: 300, days: 2, ad_account: 'a', post_url: 'https://x.test/k', for_dab3: true }), /معاينة.*تبع ضبع.*الصافي 300/s);
   await tool('update_ad', { number: a.number, net: 900, confirmed: true });
   assert.deepEqual((({ net, transferred, owner_id }) => [net, transferred, owner_id])((await as(dab3, (q) => listAds(q, { id })))[0]), [900, null, dab3]);
   // اتسجل غلط: الموظف يرجّعه إعلان عميل
@@ -753,7 +755,7 @@ test('إعلان تبع ضبع: صافي بس، بره حسابات الشركة
 
 test('إعلان تبع خالد: زي ضبع بالظبط، وضبع ميشوفوش، ولا كلود', async () => {
   const staff = { id: mona, role: 'staff' as const, private_kind: 'net' as const };
-  const f = (who: string) => { const x = new FormData(); for (const [k, v] of Object.entries({ for: who, name: 'بتاع_خالد', client_phone: '01088000999', client_type: 'old', net: '600', days: '3', start_date: '2025-06-01',
+  const f = (who: string) => { const x = new FormData(); for (const [k, v] of Object.entries({ activation: String(++typed), for: who, name: 'بتاع_خالد', client_phone: '01088000999', client_type: 'old', net: '600', days: '3', start_date: '2025-06-01',
     ad_account_id: acc, post_url: 'https://x.test/kh', note: 'ملاحظة_خالد' })) x.set(k, v); return x; };
   const [s0, l0] = [await as(dab3, (q) => summary(q, '2025-06')), await as(dab3, privateLeft)];
   const { id } = await as(mona, (q) => writeAd(q, staff, f('khaled')));
@@ -799,7 +801,7 @@ test('الملاحظات: تفضل عند كل شريك لحد ما يراجعه
 
 test('الموظفين يعدّلوا في إعلانات بعض، من غير البرايفت ومن غير مسح', async () => {
   const w = (id: string) => ({ id, role: 'staff' as const, private_kind: 'net' as const });
-  const f = (o: Record<string, string>) => { const x = new FormData(); for (const [k, v] of Object.entries({ for: 'main', name: 'زميل', client_phone: '01099000111', client_type: 'new', transferred: '1500', net: '1000', days: '5',
+  const f = (o: Record<string, string>) => { const x = new FormData(); for (const [k, v] of Object.entries({ activation: String(++typed), for: 'main', name: 'زميل', client_phone: '01099000111', client_type: 'new', transferred: '1500', net: '1000', days: '5',
     start_date: cairoToday(), ad_account_id: acc, post_url: 'https://x.test/z', ...o })) x.set(k, v); return x; };
   const all = (v: boolean) => sys((q) => q('update app.members set sees_all = $2, active = true where id = $1', [mido, v]));
   const id = (await as(mona, (q) => writeAd(q, w(mona), f({})))).id!;
@@ -857,7 +859,7 @@ test('رقم اتسجل على حملة شغالة: تظهر مع الإعلان
   assert.equal((await mineOpen(mona)).length, 1);
   assert.equal((await mineOpen(dab3)).length, 1);
   // الموظف يكمّل البيانات، فتتربط بالإعلان ده بالذات
-  const f = new FormData(); for (const [k, v] of Object.entries({ for: 'main', name: 'كمّلته', client_phone: p, client_type: 'new', transferred: '300', net: '200', days: '5', start_date: cairoToday(), ad_account_id: a, post_url: 'https://x.test/o', campaign: c.id })) f.set(k, v);
+  const f = new FormData(); for (const [k, v] of Object.entries({ activation: String(++typed), for: 'main', name: 'كمّلته', client_phone: p, client_type: 'new', transferred: '300', net: '200', days: '5', start_date: cairoToday(), ad_account_id: a, post_url: 'https://x.test/o', campaign: c.id })) f.set(k, v);
   const id = (await as(mona, (q) => writeAd(q, { id: mona, role: 'staff', private_kind: 'net' }, f))).id!;
   await sys(autolink);
   const [ad] = await as(mona, (q) => listAds(q, { id }));
@@ -870,4 +872,38 @@ test('رقم اتسجل على حملة شغالة: تظهر مع الإعلان
   assert.equal((await as(mido, (q) => q<any>('select app.take_campaign($1, $2) as ok', [c2.id, id])))[0].ok, false);
   await sys((q) => q('update app.members set active = false where id = $1', [mido]));
   assert.equal((await as(mido, (q) => openCampaigns(q))).length, 0);
+});
+
+test('رقم التفعيلة: الموظف بيكتبه، ومبيتكررش حتى مع البرايفت، والممسوح يرجع متاح', async () => {
+  const w = { id: mona, role: 'staff' as const, private_kind: 'net' as const };
+  const f = (o: Record<string, string>) => { const x = new FormData(); for (const [k, v] of Object.entries({ for: 'main', name: 'برقمه', client_phone: '01099000777', client_type: 'new', transferred: '900', net: '700', days: '5',
+    start_date: cairoToday(), ad_account_id: acc, post_url: 'https://x.test/n', ...o })) x.set(k, v); return x; };
+  const save = (o: Record<string, string>) => as(mona, (q) => writeAd(q, w, f(o)));
+  const num = async (id: string) => (await sys((q) => q<any>('select number from app.ads where id = $1', [id])))[0].number;
+  assert.match((await save({})).error!, /اكتب رقم التفعيلة/);
+  for (const bad of ['abc', '0', '-5', '1.5', '1000000']) assert.match((await save({ activation: bad })).error!, /أرقام بس/, bad);
+  const id = (await save({ activation: '#٦٠٠٠١' })).id!;
+  assert.equal(await num(id), 60001);
+  assert.match((await save({ activation: '60001' })).error!, /متسجل لإعلان تاني/);
+  // تعديل بنفس رقمه، ومن غير رقم، وبرقم جديد
+  assert.equal((await save({ id, activation: '60001' })).id, id);
+  assert.equal((await save({ id })).id, id);
+  assert.equal(await num(id), 60001);
+  assert.match((await save({ id, activation: '' })).error!, /اكتب رقم التفعيلة/);
+  await save({ id, activation: '60002' });
+  assert.equal(await num(id), 60002);
+  // برايفت خالد مش ظاهر لضبع، بس رقمه محجوز برضه
+  await save({ for: 'khaled', activation: '60003' });
+  const admin = { id: dab3, role: 'admin' as const, private_kind: 'net' as const };
+  assert.match((await as(dab3, (q) => writeAd(q, admin, f({ activation: '60003' })))).error!, /متسجل لإعلان تاني/);
+  // الممسوح رقمه يرجع
+  await as(dab3, (q) => q('update app.ads set deleted_at = now() where id = $1', [id]));
+  assert.ok((await save({ activation: '60002' })).id);
+});
+
+test('رقم التفعيلة في اسم الحملة: الشغالة بس، والإعلان المقفول لأ', () => {
+  const a = { id: 'x', number: 3, name: 'إعلان', caption: null, client_phone: null, ad_account_id: null, done: false }, c = { name: '3 مطعم', ad_account_id: 'z' };
+  assert.equal(matchCampaign({ ...c, running: true }, [a]), 'x');
+  assert.equal(matchCampaign({ ...c, running: false }, [a]), null);
+  assert.equal(matchCampaign({ ...c, running: true }, [{ ...a, done: true }]), null);
 });

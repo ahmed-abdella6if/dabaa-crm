@@ -21,10 +21,15 @@ export async function writeAd(q: Q, me: Who, f: FormData, checkOnly = false): Pr
   const trRaw = str(f, 'transferred'), transferred = parseAmount(trRaw);
   const kind = ({ dab3: 'net', khaled: 'balance' } as Record<string, 'net' | 'balance'>)[str(f, 'for')] ?? null; // تبع ضبع أو خالد: صافي بس، من غير محول
   const line = ['main', 'menna'].includes(str(f, 'for')) ? str(f, 'for') : null; // إعلان عميل، وجه على أنهي رقم
+  const numRaw = str(f, 'activation').replace(/^#/, ''), number = parseAmount(numRaw); // رقم التفعيلة. التعديل من غيره بيسيبه زي ما هو
   const net = parseAmount(str(f, 'net')), days = parseAmount(str(f, 'days'));
   if (id && kind && me.role === 'staff' && !(await q('select 1 from app.ads where id::text = $1 and created_by = $2', [id, me.id])).length)
     return { error: 'اللي سجل الإعلان بس يقدر يخليه تبع ضبع أو خالد.' };
   if (!id && !kind && !line) return { error: 'اختار الإعلان ده لمين.' };
+  if (!id || f.has('activation')) {
+    if (!numRaw) return { error: 'اكتب رقم التفعيلة.' };
+    if (number == null || !Number.isInteger(number) || number < 1 || number > 999_999) return { error: 'رقم التفعيلة لازم يكون أرقام بس، من 1 لـ 999999.' };
+  }
   if (!name) return { error: 'اكتب اسم الحملة.' };
   if (!phone) return { error: phoneRaw ? 'رقم التليفون مش مظبوط.' : 'اكتب رقم تليفون العميل.' };
   if (type !== 'new' && type !== 'old') return { error: 'اختار عميل جديد ولا قديم.' };
@@ -41,6 +46,8 @@ export async function writeAd(q: Q, me: Who, f: FormData, checkOnly = false): Pr
   const url = keep ? null : link(str(f, 'post_url'));
   if (!keep && url === null) return { error: 'حط لينك البوست.' };
   if (url === undefined) return { error: 'لينك البوست مش مظبوط. انسخه من فيسبوك أو انستجرام.' };
+  if (number != null && (await q<{ taken: boolean }>('select app.number_taken($1, $2) as taken', [number, isId(id) ? id : null]))[0].taken)
+    return { error: `رقم التفعيلة ${number} متسجل لإعلان تاني. راجع الرقم.` };
 
   if (checkOnly) return {};
   const rows = await (id
@@ -48,9 +55,9 @@ export async function writeAd(q: Q, me: Who, f: FormData, checkOnly = false): Pr
           ad_account_id=$9, stopped_on = case when $11::boolean then coalesce(stopped_on, app.today()) end,
           completed_at = case when days <> $7 and not $11::boolean and $8::date + $7::int > app.today() then null else completed_at end,
           post_url=coalesce($12, post_url), days=$7, owner_id = app.partner($13),
-          line = case when $13::text is null then coalesce($14, line) end where id=$10 and deleted_at is null returning id`, [...vals, id, f.get('stopped') === 'on', url, kind, line])
-    : q<{ id: string }>(`insert into app.ads (name, client_phone, caption, client_type, transferred, net, days, start_date, ad_account_id, post_url, owner_id, line)
-          values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10, app.partner($11), $12) returning id`, [...vals, url, kind, line]));
+          line = case when $13::text is null then coalesce($14, line) end, number = coalesce($15, number) where id=$10 and deleted_at is null returning id`, [...vals, id, f.get('stopped') === 'on', url, kind, line, number])
+    : q<{ id: string }>(`insert into app.ads (name, client_phone, caption, client_type, transferred, net, days, start_date, ad_account_id, post_url, owner_id, line, number)
+          values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10, app.partner($11), $12, $13) returning id`, [...vals, url, kind, line, number]));
   if (!rows.length) return { error: 'مش مسموحلك تعدل الإعلان ده.' };
   if (!id && str(f, 'note')) await writeNote(q, rows[0].id, str(f, 'note').slice(0, 1000));
   const camp = str(f, 'campaign');

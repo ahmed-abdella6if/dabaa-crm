@@ -50,9 +50,10 @@ export function matchCampaign(campaign: CampaignLite, all: AdLite[]): string | n
   }
 
   const n = latinDigits(campaign.name).match(/^\s*#?\s*(\d{1,6})(?=\s|[-_:|]|$)/);
-  if (n) {
-    const hit = ads.find((a) => a.number === Number(n[1]));
-    if (hit) return hit.id;
+  // الرقم بيكتبه الفريق وممكن يبقى صغير: حملة قديمة واقفة اسمها "3" متتربطش بتفعيلة 3
+  if (n && campaign.running !== false) {
+    const hit = pick(ads.filter((a) => a.number === Number(n[1])));
+    if (hit) return hit;
   }
 
   const name = normalize(campaign.name);
