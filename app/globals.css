@@ -36,7 +36,7 @@ svg{flex:none}
 .side .foot{margin-top:auto;border-top:1px solid #5A3428;padding-top:10px}
 .main{padding:26px clamp(16px,3vw,40px) 60px;max-width:1240px;width:100%;margin-inline:auto}
 .top{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:20px}
-.mobile-top,.bottom{display:none}
+.mobile-top,.bottom,.only-m{display:none}
 
 /* أزرار وفورم */
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:46px;padding:0 20px;border-radius:var(--r-s);border:1px solid var(--line);background:#fff;font-weight:600;color:var(--ink);transition:background .15s}
@@ -145,7 +145,7 @@ dialog.view{width:min(900px,calc(100vw - 20px));padding:10px;background:var(--br
   .bottom a{display:grid;justify-items:center;gap:2px;font-size:12px;font-weight:600;color:var(--ink-2);min-width:62px;padding:5px 2px}
   .bottom a[aria-current]{color:var(--brown-6)}
   .bottom a.add{background:var(--yellow);color:var(--brown-9);width:58px;min-width:58px;height:58px;border-radius:20px;place-content:center;margin-top:-26px;border:4px solid var(--bg)}
-  .hide-m{display:none!important}
+  .hide-m{display:none!important}.only-m{display:flex}
   .hero{padding:22px 20px}.todo{grid-template-columns:minmax(0,1fr)}.todo a{padding:10px 14px}
   .door{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr}
   .door .art{padding:18px 18px 0;height:190px;position:static;align-items:flex-start}.door .art div{width:230px}.door .w{width:150px;margin-bottom:4px}

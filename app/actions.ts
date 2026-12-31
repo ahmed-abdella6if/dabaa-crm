@@ -35,7 +35,7 @@ export async function loginStaff(_: State, f: FormData): Promise<State> {
 export async function logout() {
   const m = await auth.currentMember();
   await auth.logout();
-  redirect(m?.role === 'staff' && m.slug ? `/${m.slug}` : '/login');
+  redirect(m && m.role !== 'admin' && m.slug ? `/${m.slug}` : '/login');
 }
 export async function track(_: unknown, f: FormData) { return auth.clientAds(str(f, 'phone')); }
 
@@ -240,20 +240,20 @@ export async function deleteEntry(kind: string, id: string) {
 }
 
 // ---------- الفريق ----------
-const RESERVED = ['app', 'api', 'login', 'setup', 'admin', 'icon', 'track', 'www'];
+const RESERVED = ['app', 'api', 'login', 'setup', 'admin', 'icon', 'track', 'www', 'watch'];
 export async function saveStaff(_: State, f: FormData): Promise<State> {
   await auth.requireAdmin();
   const id = str(f, 'id'), name = str(f, 'name').slice(0, 60), slug = str(f, 'slug').toLowerCase(), phone = normalizePhone(str(f, 'phone'));
-  if (!name) return { error: 'اكتب اسم الموظف.' };
+  if (!name) return { error: 'اكتب الاسم.' };
   if (!/^[a-z0-9][a-z0-9-]{1,29}$/.test(slug) || RESERVED.includes(slug)) return { error: 'اسم اللينك حروف إنجليزي أو أرقام بس، زي mona.' };
   if (!phone) return { error: 'رقم التليفون مش مظبوط.' };
-  const all = f.get('sees_all') === 'on';
+  const role = str(f, 'role') === 'viewer' ? 'viewer' : 'staff', all = role === 'staff' && f.get('sees_all') === 'on';
   try {
     await auth.run((q) => id
-      ? q(`update app.members set name=$1, slug=$2, phone=$3, sees_all=$4 where id=$5`, [name, slug, phone, all, id])
-      : q(`insert into app.members (role, name, slug, phone, sees_all) values ('staff',$1,$2,$3,$4)`, [name, slug, phone, all]));
+      ? q(`update app.members set name=$1, slug=$2, phone=$3, sees_all=$4, role=$5 where id=$6`, [name, slug, phone, all, role, id])
+      : q(`insert into app.members (role, name, slug, phone, sees_all) values ($5,$1,$2,$3,$4)`, [name, slug, phone, all, role]));
   } catch (e: any) {
-    if (e?.code === '23505') return { error: 'اللينك ده متاخد لموظف تاني. اختار اسم غيره.' };
+    if (e?.code === '23505') return { error: 'اللينك ده متاخد لحد تاني. اختار اسم غيره.' };
     throw e;
   }
   done();

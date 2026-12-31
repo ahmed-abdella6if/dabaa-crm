@@ -9,14 +9,15 @@ export const LINKS = [
   ['/app/obligations', 'الالتزامات', ReceiptText], ['/app/savings', 'تحويش', PiggyBank], ['/app/private', 'البرايفت بتاعي', Lock], ['/app/team', 'الفريق', Users],
 ] as const;
 const STAFF = [LINKS[0], ['/app/phones', 'الشيت والأرقام', Phone]] as const;
+const VIEWER = [['/watch', 'الإعلانات', Megaphone]] as const;
 const cur = (p: string, h: string) => (h === '/app' ? p === '/app' || p.startsWith('/app/ads') : p.startsWith(h)) ? 'page' as const : undefined;
 
-export function Side({ admin, name }: { admin: boolean; name: string }) {
+export function Side({ role, name }: { role: 'admin' | 'staff' | 'viewer'; name: string }) {
   const p = usePathname();
   return (
     <aside className="side">
       <div className="brand"><img className="m" src="/mascot.png" alt="" /><img className="w" src="/wordmark.png" alt="Aldab3 Marketing Agency" /></div>
-      <nav aria-label="الصفحات">{(admin ? LINKS : STAFF).map(([h, t, I]) => <Link key={h} href={h} aria-current={cur(p, h)}><I size={20} />{t}</Link>)}</nav>
+      <nav aria-label="الصفحات">{(role === 'admin' ? LINKS : role === 'staff' ? STAFF : VIEWER).map(([h, t, I]) => <Link key={h} href={h} aria-current={cur(p, h)}><I size={20} />{t}</Link>)}</nav>
       <div className="foot"><p className="small" style={{ padding: '0 13px 4px' }}>{name}</p>
         <form action={logout}><button className="out"><LogOut size={20} />خروج</button></form></div>
     </aside>

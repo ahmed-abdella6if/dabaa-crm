@@ -23,7 +23,7 @@ export async function writeAd(q: Q, me: Who, f: FormData, checkOnly = false): Pr
   const line = ['main', 'menna'].includes(str(f, 'for')) ? str(f, 'for') : null; // إعلان عميل، وجه على أنهي رقم
   const numRaw = str(f, 'activation').replace(/^#/, ''), number = parseAmount(numRaw); // رقم التفعيلة. التعديل من غيره بيسيبه زي ما هو
   const net = parseAmount(str(f, 'net')), days = parseAmount(str(f, 'days'));
-  if (id && kind && me.role === 'staff' && !(await q('select 1 from app.ads where id::text = $1 and created_by = $2', [id, me.id])).length)
+  if (id && kind && (me.role === 'staff' || (kind === 'balance' && me.private_kind === 'net')) && !(await q('select 1 from app.ads where id::text = $1 and created_by = $2', [id, me.id])).length)
     return { error: 'اللي سجل الإعلان بس يقدر يخليه تبع ضبع أو خالد.' };
   if (!id && !kind && !line) return { error: 'اختار الإعلان ده لمين.' };
   if (!id || f.has('activation')) {
@@ -33,7 +33,8 @@ export async function writeAd(q: Q, me: Who, f: FormData, checkOnly = false): Pr
   if (!name) return { error: 'اكتب اسم الحملة.' };
   if (!phone) return { error: phoneRaw ? 'رقم التليفون مش مظبوط.' : 'اكتب رقم تليفون العميل.' };
   if (type !== 'new' && type !== 'old') return { error: 'اختار عميل جديد ولا قديم.' };
-  if (kind && me.role === 'admin' && me.private_kind !== kind) return { error: 'الإعلان ده يسجله موظف أو صاحبه نفسه.' };
+  // ضبع بيعمل لخالد إعلانات، والعكس لأ
+  if (kind === 'net' && me.role === 'admin' && me.private_kind !== 'net') return { error: 'الإعلان ده يسجله موظف أو صاحبه نفسه.' };
   if (!kind && (transferred == null || transferred <= 0 || transferred > MAX)) return { error: 'اكتب العميل محول كام.' };
   if (net == null || net <= 0 || net > MAX) return { error: 'اكتب الصافي.' };
   if (days == null || !Number.isInteger(days) || days < 1 || days > 365) return { error: 'عدد الأيام لازم يكون من 1 لـ 365.' };

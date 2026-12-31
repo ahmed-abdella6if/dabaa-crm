@@ -9,7 +9,7 @@ import { usePasswordLink } from './invite.ts';
 import { latinDigits, normalizePhone } from './text.ts';
 
 export type Member = {
-  id: string; role: 'admin' | 'staff'; name: string; slug: string | null; private_kind: 'net' | 'balance'; sees_all: boolean;
+  id: string; role: 'admin' | 'staff' | 'viewer'; name: string; slug: string | null; private_kind: 'net' | 'balance'; sees_all: boolean;
 };
 const COOKIE = 'ab_session';
 const DAYS = 60;
@@ -69,7 +69,7 @@ export async function loginStaff(slug: string, phone: string): Promise<string | 
   if (await blocked(key, 30, 60)) return 'محاولات كتير غلط. جرب تاني بعد ساعة.';
   const p = normalizePhone(phone);
   const [m] = p ? await asSystem((q) => q<{ id: string; active: boolean }>(
-    `select id, active from app.members where slug = $1 and phone = $2 and role = 'staff'`, [slug, p])) : [];
+    `select id, active from app.members where slug = $1 and phone = $2 and role in ('staff','viewer')`, [slug, p])) : [];
   if (!m) { await miss(key); return 'الرقم ده مش متسجل على اللينك ده.'; }
   if (!m.active) return 'الحساب ده متوقف. كلّم الإدارة.';
   await startSession(m.id);
@@ -92,7 +92,18 @@ export const currentMember = cache(async (): Promise<Member | null> => {
   return m ?? null;
 });
 
-export async function requireMember() { return (await currentMember()) ?? redirect('/login'); }
+type Team = Member & { role: 'admin' | 'staff' };
+/** الإدارة والموظفين. المشاهد بيترجع لصفحته */
+export async function requireMember(): Promise<Team> {
+  const m = (await currentMember()) ?? redirect('/login');
+  if (m.role === 'viewer') redirect('/watch');
+  return m as Team;
+}
+export async function requireViewer() {
+  const m = (await currentMember()) ?? redirect('/login');
+  if (m.role !== 'viewer') redirect('/app');
+  return m;
+}
 export async function requireAdmin() {
   const m = await requireMember();
   if (m.role !== 'admin') redirect('/app');

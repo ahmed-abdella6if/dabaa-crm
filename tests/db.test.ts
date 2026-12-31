@@ -14,7 +14,7 @@ import { callTool, claudeOwner, TOOLS, type Ctx } from '../lib/claude.ts';
 import { addOursAccount, oursAccounts, oursCampaigns } from '../lib/ours.ts';
 import { matchCampaign } from '../lib/match.ts';
 import { writeAd, writeNote } from '../lib/ops.ts';
-import { adCampaigns, byAccount, counts, daily, dayAds, openCampaigns, pendingNotes, privateEntries, privateLeft, spendBoard, summary, listAds, sheetAccounts } from '../lib/data.ts';
+import { adCampaigns, byAccount, counts, daily, dayAds, openCampaigns, pendingNotes, privateEntries, privateLeft, spendBoard, summary, listAds, sheetAccounts, watchAds } from '../lib/data.ts';
 
 let db: Backend, dab3: string, khaled: string, mona: string, mido: string, acc: string;
 const as = <T>(id: string, fn: (q: Q) => Promise<T>) => asMember(id, fn, db);
@@ -764,7 +764,8 @@ test('إعلان تبع خالد: زي ضبع بالظبط، وضبع ميشوف
   assert.deepEqual((await as(khaled, (q) => privateEntries(q, '2025-06'))).map((e) => [e.name, e.net, e.transferred]), [['بتاع_خالد', 600, null]]);
   assert.deepEqual([await as(dab3, (q) => summary(q, '2025-06')), await as(dab3, privateLeft)], [s0, l0]);
   assert.equal((await as(dab3, (q) => q('update app.ads set net = 1 where id = $1 returning id', [id]))).length, 0);
-  assert.match((await as(dab3, (q) => writeAd(q, { id: dab3, role: 'admin', private_kind: 'net' }, f('khaled')))).error!, /صاحبه نفسه/);
+  // خالد ميسجلش لضبع
+  assert.match((await as(khaled, (q) => writeAd(q, { id: khaled, role: 'admin', private_kind: 'balance' }, f('dab3')))).error!, /صاحبه نفسه/);
   for (const [n, a] of [['search_ads', { search: '01088000999' }], ['pending_notes', {}], ['my_private', { month: 'all' }]] as const)
     assert.ok(!(await callTool(n, a, claude())).includes('_خالد'), n);
   // ملاحظته توصل خالد بس
@@ -906,4 +907,61 @@ test('رقم التفعيلة في اسم الحملة: الشغالة بس، و
   assert.equal(matchCampaign({ ...c, running: true }, [a]), 'x');
   assert.equal(matchCampaign({ ...c, running: false }, [a]), null);
   assert.equal(matchCampaign({ ...c, running: true }, [{ ...a, done: true }]), null);
+});
+
+test('ضبع يسجل إعلان تبع خالد: يدخل برايفت خالد، وضبع يشوف اللي سجله بس، وكلود لأ', async () => {
+  const me = { id: dab3, role: 'admin' as const, private_kind: 'net' as const };
+  const f = (o: Record<string, string>) => { const x = new FormData(); for (const [k, v] of Object.entries({ activation: String(++typed), for: 'khaled', name: 'هدية_لخالد', client_phone: '01088000777', client_type: 'old', net: '450', days: '3',
+    start_date: '2025-07-01', ad_account_id: acc, post_url: 'https://x.test/dk', ...o })) x.set(k, v); return x; };
+  const [s0, l0, c0] = [await as(dab3, (q) => summary(q, '2025-07')), await as(dab3, privateLeft), await as(dab3, (q) => privateEntries(q, '2025-07'))];
+  const { id } = await as(dab3, (q) => writeAd(q, me, f({})));
+  const [a] = await as(dab3, (q) => listAds(q, { id: id! }));
+  assert.deepEqual([a.for, a.owner_id, a.transferred], ['khaled', khaled, null]);
+  assert.deepEqual((await as(khaled, (q) => privateEntries(q, '2025-07'))).map((e) => [e.name, e.net]), [['هدية_لخالد', 450]]);
+  assert.deepEqual([await as(dab3, (q) => summary(q, '2025-07')), await as(dab3, privateLeft), await as(dab3, (q) => privateEntries(q, '2025-07'))], [s0, l0, c0]);
+  assert.equal((await as(dab3, (q) => writeAd(q, me, f({ id: id!, net: '500' })))).id, id);
+  // إعلان سجله موظف: ضبع ميحولوش لبرايفت خالد
+  const other = await addAd(mona, 'إعلان منى', 1000, 800);
+  assert.match((await as(dab3, (q) => writeAd(q, me, f({ id: other.id })))).error!, /اللي سجل/);
+  for (const t of TOOLS.filter((t) => t.annotations.readOnlyHint)) {
+    const args: any = { get_ad: { number: other.number }, list_entries: { kind: 'ours', month: 'all' }, search_ads: { month: 'all' }, my_private: { month: 'all' } };
+    assert.ok(!(await callTool(t.name, args[t.name] ?? {}, claude())).includes('لخالد'), t.name);
+  }
+  await assert.rejects(tool('get_ad', { number: a.number }), /مفيش تفعيلة/);
+  await assert.rejects(tool('update_ad', { number: a.number, net: 1, confirmed: true }), /مفيش تفعيلة/);
+  // ولا يسجل لخالد من ورا الخانة
+  await assert.rejects(tool('add_ad', { activation: 90010, name: 'x', client_phone: '01088000778', client_type: 'old', net: 300, days: 2, ad_account: 'a', post_url: 'https://x.test/k', line: 'khaled', confirmed: true }), /لمين/);
+});
+
+test('المشاهد: الشغال ونتايجه بس، من غير فلوس ولا برايفت ولا أي كتابة', async () => {
+  const [{ id: v }] = await as(dab3, (q) => q<{ id: string }>(`insert into app.members (role, name, slug, phone, sees_all) values ('viewer','منة','menna','01055500001', true) returning id`));
+  const a = await account('watch'), on = await addAd(mona, 'شغال للمشاهد', 5000, 4000, { phone: '01055500010' });
+  const done = await addAd(mona, 'مقفول للمشاهد', 1000, 800), old = await addAd(mona, 'خلصت أيامه', 1000, 800, { start: '2025-01-01' });
+  await sys((q) => q('update app.ads set completed_at = now() where id = $1', [done.id]));
+  await sys((q) => q('update app.ads set ad_account_id = $2 where id = $1', [on.id, a]));
+  const priv = (await as(mona, (q) => { const x = new FormData(); for (const [k, w] of Object.entries({ activation: String(++typed), for: 'khaled', name: 'برايفت', client_phone: '01055500011', client_type: 'new', net: '700', days: '5', start_date: cairoToday(), ad_account_id: a, post_url: 'https://x.test/w' })) x.set(k, w);
+    return writeAd(q, { id: mona, role: 'staff', private_kind: 'net' }, x); })).id!;
+  await sys((q) => ingest(q, parseCsv(head + row('حملة 01055500010', 300, 20) + row('حملة 01055500011', 90, 3) + row('لسه ملهاش إعلان 01055500012', 100, 10)), a, 'site', null));
+  const list = await as(v, watchAds), mine = list.filter((x) => x.account === 'watch');
+  assert.deepEqual(mine.map((x) => [x.name, x.running, x.spend, x.results[0]?.results, x.results[0]?.cost]).sort(), [['شغال للمشاهد', true, 300, 20, 15], ['لسه ملهاش إعلان 01055500012', true, 100, 10, 10]].sort());
+  assert.ok(![done.id, old.id, priv].some((id) => list.some((x) => x.id === id)));
+  assert.ok(!Object.keys(mine[0]).some((k) => ['net', 'transferred', 'profit', 'over'].includes(k)));
+  // مفيش جدول مفتوحله غير سطره هو
+  for (const { t } of await sys((q) => q<{ t: string }>(`select table_name as t from information_schema.tables where table_schema = 'app'`))) {
+    const n = await as(v, (q) => q(`select count(*)::int as n from app.${t}`)).then((r: any) => r[0].n, (e) => { assert.match(String(e), /permission denied/); return 0; });
+    assert.equal(n, t === 'members' ? 1 : 0, t);
+  }
+  await denied(addAd(v, 'x', 100, 50));
+  for (const s of ['net = 1', 'stopped_on = app.today()', 'deleted_at = now()']) assert.equal((await as(v, (q) => q(`update app.ads set ${s} where id = $1 returning id`, [on.id]))).length, 0);
+  await denied(as(v, (q) => q(`insert into app.files (kind, ad_id, path, mime) values ('activation',$1,'pv','image/webp')`, [on.id])));
+  assert.match((await as(v, (q) => writeNote(q, on.id, 'x'))).error!, /مش موجود/);
+  assert.deepEqual([await as(v, openCampaigns), await as(v, (q) => q('select * from app.loose_campaigns()'))], [[], []]);
+  const [c] = await sys((q) => q<any>(`select id from app.campaigns where name like 'لسه ملهاش%'`));
+  assert.equal((await as(v, (q) => q<any>('select app.fix_campaign_phone($1, $2) as ok', [c.id, '01055500099'])))[0].ok, false);
+  await denied(as(v, (q) => q(`update app.members set role = 'staff' where id = $1 returning id`, [v])).then((r: any) => { if (!r.length) throw new Error('row-level security'); }));
+  // الدالة للمشاهد بس، والمتوقف ميشوفش، ومحدش يعمل من موظف أدمن
+  assert.equal((await as(mona, watchAds)).length, 0);
+  await denied(as(dab3, (q) => q(`update app.members set role = 'admin' where id = $1`, [v])));
+  await as(dab3, (q) => q(`update app.members set active = false where id = $1`, [v]));
+  assert.equal((await as(v, watchAds)).length, 0);
 });

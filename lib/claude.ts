@@ -78,6 +78,7 @@ async function findAd(q: Q, number: unknown) {
 const campaign = async (q: Q, id: unknown) => (await q<{ id: string; name: string; link: string | null; ours: boolean }>(`select c.id, c.name, c.link, a.ours
   from app.campaigns c join app.ad_accounts a on a.id = c.ad_account_id where c.id::text = $1`, [String(id ?? '')]))[0] ?? bad('الحملة دي مش موجودة. هات campaign_id من search_campaigns.');
 const form = (o: Args) => { const f = new FormData(); for (const [k, v] of Object.entries(o)) if (v !== null && v !== undefined) f.set(k, String(v)); return f; };
+const lineOf = (v: unknown) => (v === 'main' || v === 'menna' ? v : undefined); // ميعديش منها 'khaled'
 const must = (r: State) => (r.error ? bad(r.error) : r);
 
 const reads: Record<string, (q: Q, a: Args) => Promise<unknown>> = {
@@ -108,7 +109,7 @@ const reads: Record<string, (q: Q, a: Args) => Promise<unknown>> = {
   },
   staff_report: (q, a) => q(`select m.name, m.role, m.active, count(v.id)::int as ads, coalesce(sum(v.transferred),0)::float8 as transferred, coalesce(sum(v.profit),0)::float8 as profit,
     coalesce(sum(v.over),0)::float8 as spent_over_net, count(v.id) filter (where v.status='waiting')::int as waiting_withdrawal
-    from app.members m left join app.ads_v v on v.created_by = m.id and v.owner_id is null and ($1::text is null or to_char(v.start_date, 'YYYY-MM') = $1) group by m.id, m.name, m.role, m.active order by ads desc, m.name`, [monthOf(a)]),
+    from app.members m left join app.ads_v v on v.created_by = m.id and v.owner_id is null and ($1::text is null or to_char(v.start_date, 'YYYY-MM') = $1) where m.role <> 'viewer' group by m.id, m.name, m.role, m.active order by ads desc, m.name`, [monthOf(a)]),
   async spend_alerts(q) {
     const b = await spendBoard(q);
     return { must_close: b.close, near_end: b.near, not_paid: b.unpaid, unregistered_campaigns: b.loose, spent_over_net_total: b.over, last_uploads: b.uploads };
@@ -145,7 +146,7 @@ const accountId = async (q: Q, name: unknown) => {
 };
 const writes: Record<string, (q: Q, a: Args, me: Who, dry: boolean) => Promise<Done>> = {
   async add_ad(q, a, me, dry) {
-    const f = form({ ...a, id: undefined, campaign: undefined, for: a.for_dab3 === true ? 'dab3' : a.line, start_date: a.start_date ?? cairoToday(), ad_account_id: await accountId(q, a.ad_account) });
+    const f = form({ ...a, id: undefined, campaign: undefined, for: a.for_dab3 === true ? 'dab3' : lineOf(a.line), start_date: a.start_date ?? cairoToday(), ad_account_id: await accountId(q, a.ad_account) });
     const [same] = await q<{ number: number }>('select number from app.ads_v where client_phone = $1 and lower(trim(name)) = lower(trim($2)) and start_date::text = $3', [normalizePhone(a.client_phone), String(a.name ?? ''), f.get('start_date')]);
     if (same) bad(`الإعلان ده متسجل قبل كده برقم ${same.number}.`);
     const r = must(await writeAd(q, me, f, dry));
@@ -159,7 +160,7 @@ const writes: Record<string, (q: Q, a: Args, me: Who, dry: boolean) => Promise<D
     const next: Args = { activation: ad.number, name: ad.name, client_phone: ad.client_phone, client_type: ad.client_type, transferred: ad.transferred, net: ad.net, days: ad.days, start_date: ad.start_date, caption: ad.caption, ad_account: ad.account_name, for_dab3: !!ad.owner_id, line: ad.owner_id || ad.for === 'client' ? null : ad.for };
     const text = keys.map((k) => `${{ activation: 'رقم التفعيلة', name: 'الاسم', client_phone: 'رقم العميل', client_type: 'نوع العميل', transferred: 'المحول', net: 'الصافي', days: 'الأيام', start_date: 'البداية', ad_account: 'الحساب', caption: 'الكابشن', for_dab3: 'تبع ضبع', line: 'الرقم' }[k]} من ${next[k] ?? 'فاضي'} لـ ${a[k]}`).join('، ');
     for (const k of keys) next[k] = a[k];
-    must(await writeAd(q, me, form({ ...next, id: ad.id, for: next.for_dab3 === true ? 'dab3' : next.line, stopped: ad.stopped_on ? 'on' : undefined, ad_account_id: keys.includes('ad_account') ? await accountId(q, a.ad_account) : ad.ad_account_id })));
+    must(await writeAd(q, me, form({ ...next, id: ad.id, for: next.for_dab3 === true ? 'dab3' : lineOf(next.line), stopped: ad.stopped_on ? 'on' : undefined, ad_account_id: keys.includes('ad_account') ? await accountId(q, a.ad_account) : ad.ad_account_id })));
     return { text: `تعديل تفعيلة ${ad.number} (${ad.name}): ${text}`, after: autolink };
   },
   async add_ad_link(q, a) {
@@ -202,7 +203,9 @@ const writes: Record<string, (q: Q, a: Args, me: Who, dry: boolean) => Promise<D
 class Preview extends Error {}
 const isUpload = (n: string) => n === 'upload_ads_report' || n === 'upload_private_report';
 
-export async function callTool(name: string, args: unknown, c: Ctx): Promise<string> {
+export async function callTool(name: string, args: unknown, ctx: Ctx): Promise<string> {
+  // الداتابيز بتخبي بيها إعلانات خالد، حتى اللي ضبع سجلها بنفسه
+  const c: Ctx = { ...ctx, me: (fn) => ctx.me(async (q) => { await q(`select set_config('app.claude', '1', true)`); return fn(q); }) };
   const a: Args = args && typeof args === 'object' ? (args as Args) : {};
   if (Object.hasOwn(reads, name)) return JSON.stringify(await c.me((q) => reads[name](q, a)), (_, v) => (typeof v === 'number' ? Math.round(v * 100) / 100 : v));
   if (isUpload(name)) return upload(name, a, c);

@@ -175,6 +175,11 @@ export const sheetAccounts = (q: Q) => q<{ id: string; name: string }>('select i
 export type OpenCampaign = { id: string; name: string; ad_account_id: string; account: string; phone: string; spend: number; results: number | null; result_type: string | null };
 /** حملات شغالة عليها رقم عميل ولسه ملهاش إعلان */
 export const openCampaigns = (q: Q) => q<OpenCampaign>('select * from app.open_campaigns()');
+export type WatchAd = { id: string; number: number | null; name: string; account: string | null; phone: string | null; post_url: string | null; start_date: string | null;
+  days: number | null; remaining: number | null; running: boolean | null; spend: number | null; results: Ad['results']; updated_at: string | null };
+/** للمشاهد: الشغال ونتايجه بس */
+export const watchAds = (q: Q) => q<WatchAd>(`select id, number, name, account, phone, post_url, start_date::text as start_date, days, remaining, running, spend, results,
+  to_char(updated_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as updated_at from app.watch_ads()`);
 /** للموظف: الحملات اللي متسجلتش وأرقامها، من غير الصرف */
 export const loosePhones = (q: Q) => q<Omit<Loose, 'spend'>>('select * from app.loose_campaigns()');
 /** حملة واحدة لسه متسجلتش، عشان نملا بيها فورم الإعلان */

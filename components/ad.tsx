@@ -220,7 +220,7 @@ export function AdCard({ ad, me, admins }: { ad: Ad; me: Me; admins: Admins }) {
 }
 
 export type Prefill = { campaign: string; title: string; name: string; phone: string; caption: string; account: string };
-export function AdForm({ ad, accounts, today, pre, who }: { ad?: Ad; who: 'staff' | 'other' | 'dab3' | 'khaled'; pre?: Prefill; accounts: { id: string; name: string }[]; today: string }) {
+export function AdForm({ ad, accounts, today, pre, who, mine = true }: { ad?: Ad; /** هو اللي مسجله */ mine?: boolean; who: 'staff' | 'other' | 'dab3' | 'khaled'; pre?: Prefill; accounts: { id: string; name: string }[]; today: string }) {
   const r = useRouter();
   const [st, set] = useState<{ busy?: boolean; err?: string; ok?: boolean }>({});
   const [act, setAct] = useState<File | null>(null);
@@ -230,7 +230,7 @@ export function AdForm({ ad, accounts, today, pre, who }: { ad?: Ad; who: 'staff
   const [n, setN] = useState(ad ? String(ad.net) : '');
   const [whose, setWhose] = useState<AdFor | null>(ad?.for ?? null);
   const own = whose === 'dab3' || whose === 'khaled'; // صافي بس، من غير محول
-  const choices: AdFor[] = who === 'staff' ? ['main', 'menna', 'dab3', 'khaled'] : who === 'other' ? ['main', 'menna'] : ['main', 'menna', who]; // إعلان زميله ميتحوّلش برايفت
+  const choices: AdFor[] = who === 'staff' ? ['main', 'menna', 'dab3', 'khaled'] : who === 'other' ? ['main', 'menna'] : who === 'dab3' && mine ? ['main', 'menna', 'dab3', 'khaled'] : ['main', 'menna', who]; // إعلان زميله ميتحوّلش برايفت
   const tv = parseAmount(t), nv = parseAmount(n);
   return (
     <form className="card stack" style={{ maxWidth: 720 }} onChange={() => st.ok && set({})} onSubmit={async (e) => {
