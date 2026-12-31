@@ -34,16 +34,18 @@ export function LinkSelect({ id, ads, value = '', name }: { id: string; ads: { i
 export function CampaignPhone({ id, name, phone, bad, fixed }: { id: string; name: string; phone: string | null; bad: boolean; fixed: boolean }) {
   const [open, setOpen] = useState(false);
   const [err, setErr] = useState('');
+  const [ok, setOk] = useState('');
   const [busy, go] = useTransition();
   if (!open) return (
     <div className="row wrap">
       {phone ? <span className="pill active">العميل بيتابع بـ <bdi className="ltr">{phone}</bdi>{fixed && ' · متصلح من هنا'}</span>
         : <span className="pill red">{bad ? 'الرقم اللي في الاسم مش مظبوط' : 'من غير رقم عميل'}</span>}
       <button type="button" className="btn s" onClick={() => setOpen(true)}><Pencil size={16} />{phone || bad ? 'صلّح الرقم' : 'ضيف الرقم'}</button>
+      {ok && <span className="good small" role="status">{ok}</span>}
     </div>
   );
   return (
-    <form className="stack-s" onSubmit={(e) => { e.preventDefault(); const v = String(new FormData(e.currentTarget).get('phone')); go(async () => { const s = await fixCampaignPhone(id, v); if (s.error) setErr(s.error); else { setErr(''); setOpen(false); } }); }}>
+    <form className="stack-s" onSubmit={(e) => { e.preventDefault(); const v = String(new FormData(e.currentTarget).get('phone')); go(async () => { const s = await fixCampaignPhone(id, v); if (s.error) setErr(s.error); else { setErr(''); setOk(s.ok ?? ''); setOpen(false); } }); }}>
       <div className="row"><input className="input ltr grow" name="phone" type="tel" inputMode="tel" placeholder="01" defaultValue={phone ?? ''} aria-label={`رقم عميل حملة ${name}`} autoFocus required />
         <button className="btn p" disabled={busy}>{busy ? 'ثواني…' : 'احفظ'}</button><button type="button" className="btn" onClick={() => { setErr(''); setOpen(false); }}>إلغاء</button></div>
       {err && <span className="bad small" role="alert">{err}</span>}

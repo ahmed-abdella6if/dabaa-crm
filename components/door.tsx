@@ -2,7 +2,7 @@
 import { useActionState, useState } from 'react';
 import { CircleStop, MessageCircle, TrendingUp } from 'lucide-react';
 import { choosePassword, loginAdmin, loginStaff, track } from '@/app/actions';
-import { dayLabel, days, money, parseAmount, RESULT, requestText, timeLabel, waPhone } from '@/lib/text';
+import { COST, price, dayLabel, days, money, parseAmount, RESULT, requestText, timeLabel, waPhone } from '@/lib/text';
 import type { ClientAd, PastAd } from '@/lib/client';
 
 export function Door({ children }: { children: React.ReactNode }) {
@@ -101,6 +101,7 @@ function ClientCard({ a, phone, whatsapp }: { a: ClientAd; phone?: string; whats
       {a.swapped_on && <p className="muted small">الإعلان ده نزل مكان اللي قبله يوم {dayLabel(a.swapped_on)}.{a.spend != null && ' الصرف محسوب مع الإعلان اللي قبله.'}</p>}
       {a.updated_at ? <>
         <p><span className="results">{money(a.results ?? 0)}</span> <b>{RESULT[a.result_type ?? 'other']}</b></p>
+        {a.cost != null && <p className="total"><span>{COST[a.result_type ?? 'other'] ?? COST.other}</span><b>{price(a.cost)} ج</b></p>}
         <dl className="figs" style={{ gridTemplateColumns: 'repeat(2,1fr)' }}>
           <div><dt>شخص شافوه</dt><dd>{money(a.reach)}</dd></div><div><dt>مرة ظهر</dt><dd>{money(a.impressions)}</dd></div>
         </dl>
@@ -120,7 +121,7 @@ function History({ past, total, count }: { past: PastAd[]; total: number; count:
     <section className="card stack"><div><h2 style={{ margin: 0 }}>إعلاناتك اللي فاتت</h2><p className="muted small">عملت معانا {adsCount(count)}، وصرفوا كلهم {money(total)} ج.</p></div>
       <div className="list">{past.map((p, i) => <div key={i} className="stack-s">
         <div className="row between"><b style={{ overflowWrap: 'anywhere' }}>{p.name}</b><b style={{ whiteSpace: 'nowrap' }}>{p.spend == null ? '—' : `${money(p.spend)} ج`}</b></div>
-        <p className="muted small">{p.kind === 'ad' ? 'بدأ' : p.kind === 'swap' ? 'اتبدّل' : 'آخر تحديث'} {fullDay(p.day)}{p.ends && ` وخلص ${fullDay(p.ends)}`}{p.results != null && <> · {money(p.results)} {RESULT[p.result_type ?? 'other'] ?? RESULT.other}</>}{p.inner && ' · صرفه محسوب مع الإعلان اللي بعده'}</p>
+        <p className="muted small">{p.kind === 'ad' ? 'بدأ' : p.kind === 'swap' ? 'اتبدّل' : 'آخر تحديث'} {fullDay(p.day)}{p.ends && ` وخلص ${fullDay(p.ends)}`}{p.results != null && <> · {money(p.results)} {RESULT[p.result_type ?? 'other'] ?? RESULT.other}{p.cost != null && ` · ${COST[p.result_type ?? 'other'] ?? COST.other} ${price(p.cost)} ج`}</>}{p.inner && ' · صرفه محسوب مع الإعلان اللي بعده'}</p>
       </div>)}</div></section>
   );
 }

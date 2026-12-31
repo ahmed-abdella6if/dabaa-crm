@@ -6,6 +6,7 @@ import { Check, Circle, Copy, ExternalLink, MessageCircle, Pencil, Plus, Refresh
 import { addLink, deleteAd, finishAd, saveAd, swapAd, toggleReview, undoSwap } from '@/app/actions';
 import type { Ad, AdFor } from '@/lib/data';
 import { dayLabel, days, FOR, money, parseAmount, siteOrigin, waPhone } from '@/lib/text';
+import { Results } from './results';
 import { Drop, Pick, sendShot, View } from './shots';
 
 /** all = يعدّل إعلانات غيره كمان */
@@ -210,6 +211,7 @@ export function AdCard({ ad, me, admins }: { ad: Ad; me: Me; admins: Admins }) {
         <p className="muted small">تفعيلة {ad.number} · {dayLabel(ad.start_date)}{ad.account_name && <> · <bdi>{ad.account_name}</bdi></>} · {ad.created_by_name}</p></div>
       <Shots ad={ad} editable={mine} />
       <Figs ad={ad} />
+      <Results rows={ad.results} />
       <Reviews ad={ad} me={me} admins={admins} />
       <div className="row wrap">{mine && ad.status !== 'done' && <><Finish ad={ad} /><SwapAd ad={ad} /></>}
         <Link className="btn s grow" href={`/app/ads/${ad.id}`}><Pencil size={17} />{mine ? 'عدّل' : 'افتح'}</Link></div>

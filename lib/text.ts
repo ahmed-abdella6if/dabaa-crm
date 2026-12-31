@@ -81,5 +81,10 @@ export const siteOrigin = (o: string) => (o.endsWith('.vercel.app') ? SITE : o);
 
 export const RESULT: Record<string, string> = { messages: 'رسالة', purchases: 'عملية شراء', leads: 'عميل محتمل', views: 'مشاهدة', visits: 'زيارة للصفحة',
   clicks: 'ضغطة على اللينك', engagement: 'تفاعل', likes: 'إعجاب بالصفحة', reach: 'شخص وصلهم', other: 'نتيجة' };
+/** سعر النتيجة الواحدة: بالقروش لو صغير */
+export const price = (n: number) => new Intl.NumberFormat('en-US', { maximumFractionDigits: n < 100 ? 2 : 0 }).format(n);
+export const COST: Record<string, string> = { messages: 'سعر الرسالة', purchases: 'سعر البيع', leads: 'سعر العميل المحتمل', views: 'سعر المشاهدة', visits: 'سعر الزيارة',
+  clicks: 'سعر الضغطة', engagement: 'سعر التفاعل', likes: 'سعر الإعجاب', reach: 'سعر الوصول للشخص', other: 'سعر النتيجة' };
+export const weekday = (d: string) => new Intl.DateTimeFormat('ar-EG-u-nu-latn', { timeZone: 'UTC', weekday: 'long' }).format(new Date(`${d}T00:00:00Z`));
 /** الإعلان ده لمين. client = إعلان قديم من قبل ما نقسم الأرقام */
 export const FOR = { client: 'إعلان عميل', main: 'الرقم الأساسي', menna: 'رقم منة', dab3: 'تبع ضبع', khaled: 'تبع خالد' } as const;

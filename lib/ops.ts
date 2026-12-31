@@ -54,8 +54,7 @@ export async function writeAd(q: Q, me: Who, f: FormData, checkOnly = false): Pr
   if (!rows.length) return { error: 'مش مسموحلك تعدل الإعلان ده.' };
   if (!id && str(f, 'note')) await writeNote(q, rows[0].id, str(f, 'note').slice(0, 1000));
   const camp = str(f, 'campaign');
-  if (!id && me.role === 'admin' && isId(camp))
-    await q(`update app.campaigns set link='ad', ad_id=$2 where id=$1 and link is null`, [camp, rows[0].id]);
+  if (!id && isId(camp)) await q('select app.take_campaign($1, $2)', [camp, rows[0].id]);
   return { id: rows[0].id };
 }
 

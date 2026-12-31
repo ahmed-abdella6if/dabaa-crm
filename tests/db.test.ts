@@ -13,7 +13,7 @@ import { ingestPrivate, privateCampaigns } from '../lib/private-sheet.ts';
 import { callTool, claudeOwner, TOOLS, type Ctx } from '../lib/claude.ts';
 import { addOursAccount, oursAccounts, oursCampaigns } from '../lib/ours.ts';
 import { writeAd, writeNote } from '../lib/ops.ts';
-import { adCampaigns, byAccount, counts, pendingNotes, privateEntries, privateLeft, spendBoard, summary, listAds, sheetAccounts } from '../lib/data.ts';
+import { adCampaigns, byAccount, counts, daily, dayAds, openCampaigns, pendingNotes, privateEntries, privateLeft, spendBoard, summary, listAds, sheetAccounts } from '../lib/data.ts';
 
 let db: Backend, dab3: string, khaled: string, mona: string, mido: string, acc: string;
 const as = <T>(id: string, fn: (q: Q) => Promise<T>) => asMember(id, fn, db);
@@ -823,4 +823,51 @@ test('الموظفين يعدّلوا في إعلانات بعض، من غير �
   assert.equal((await as(mido, (q) => q('update app.ads set net = 1 where id = $1 returning id', [p]))).length, 0);
   await denied(as(mido, (q) => q(`insert into app.files (kind, ad_id, path, mime) values ('activation',$1,'pq','image/webp')`, [p])));
   await all(false);
+});
+
+test('المكسب يوم بيوم: مجموع الأيام هو صافي الشهر، وكل يوم بإعلاناته', async () => {
+  await as(dab3, async (q) => {
+    await q(`insert into app.obligations (name, category, amount, date) values ('إيجار','rent',150,'2024-05-02')`);
+    await q(`insert into app.our_ads (name, spend, date) values ('لينا',40,'2024-05-03')`);
+  });
+  for (const [d, t, n] of [['2024-05-01', 1000, 800], ['2024-05-01', 500, 450], ['2024-05-02', 300, 200], ['2024-05-02', null, 100]])
+    await as(mona, (q) => q(`insert into app.ads (name, client_type, transferred, net, days, start_date, ad_account_id) values ('يومي','new',$1,$2,3,$3,$4)`, [t, n, d, acc]));
+  const { d, s, a } = await as(dab3, async (q) => ({ d: await daily(q, '2024-05'), s: await summary(q, '2024-05'), a: await dayAds(q, '2024-05') }));
+  assert.deepEqual(d.map((x) => [x.day, x.count, x.profit, x.costs, x.clear]), [[1, 2, 250, 0, 250], [2, 2, 100, 150, -50], [3, 0, 0, 40, -40]]);
+  assert.equal(d.reduce((t, x) => t + x.clear, 0), s.clear);
+  assert.deepEqual([a.length, a.filter((x) => x.date === '2024-05-02').map((x) => x.profit).sort()], [4, [100, null]]);
+  // الموظف ميشوفش المصاريف
+  assert.ok((await as(mona, (q) => daily(q, '2024-05'))).every((x) => x.costs === 0));
+});
+
+test('رقم اتسجل على حملة شغالة: تظهر مع الإعلانات بسعر الرسالة، وتتربط لما بياناتها تكمل', async () => {
+  const a = await newAcc('open'), p = '01077700011';
+  await send(a, line('شغالة من غير رقم', 100) + line('تانية من غير رقم', 60) + line('ثابتة', 1));
+  const [c, c2] = await sys((q) => q<any>(`select id, name from app.campaigns where ad_account_id = $1 and name like '%من غير رقم' order by name desc`, [a]));
+  await sys((q) => q(`update app.campaigns set results = 40, result_type = 'messages' where id = any($1::uuid[])`, [[c.id, c2.id]]));
+  const mineOpen = (w: string) => as(w, async (q) => (await openCampaigns(q)).filter((x) => x.ad_account_id === a));
+  assert.equal((await mineOpen(mona)).length, 0);
+  for (const x of [c, c2]) await as(mona, (q) => q('select app.fix_campaign_phone($1, $2)', [x.id, p]));
+  await sys(autolink);
+  assert.deepEqual((await mineOpen(mona)).map((x) => [x.phone, x.results]), [[p, 40], [p, 40]]);
+  const board = async () => (await sys((q) => clientBoard(q, p))).ads.map((x) => [x.spend, x.results, x.cost]);
+  assert.deepEqual(await board(), [[c.name, 100], [c2.name, 60]].map(([, s]) => [s, 40, Number(s) / 40]));
+  // برايفت شريك متظهرش لحد
+  await as(khaled, (q) => q(`update app.campaigns set link='private', private_owner=app.me() where id=$1`, [c2.id]));
+  assert.equal((await mineOpen(mona)).length, 1);
+  assert.equal((await mineOpen(dab3)).length, 1);
+  // الموظف يكمّل البيانات، فتتربط بالإعلان ده بالذات
+  const f = new FormData(); for (const [k, v] of Object.entries({ for: 'main', name: 'كمّلته', client_phone: p, client_type: 'new', transferred: '300', net: '200', days: '5', start_date: cairoToday(), ad_account_id: a, post_url: 'https://x.test/o', campaign: c.id })) f.set(k, v);
+  const id = (await as(mona, (q) => writeAd(q, { id: mona, role: 'staff', private_kind: 'net' }, f))).id!;
+  await sys(autolink);
+  const [ad] = await as(mona, (q) => listAds(q, { id }));
+  assert.deepEqual([ad.spend, ad.results], [100, [{ type: 'messages', results: 40, cost: 2.5 }]]);
+  assert.equal((await mineOpen(mona)).length, 0);
+  // ميسرقش حملة مربوطة، ولا يربط على إعلان مش بتاعه
+  assert.equal((await as(mona, (q) => q<any>('select app.take_campaign($1, $2) as ok', [c.id, id])))[0].ok, false);
+  await sys((q) => q(`update app.campaigns set link = null, private_owner = null where id = $1`, [c2.id]));
+  await sys((q) => q('update app.members set active = true where id = $1', [mido]));
+  assert.equal((await as(mido, (q) => q<any>('select app.take_campaign($1, $2) as ok', [c2.id, id])))[0].ok, false);
+  await sys((q) => q('update app.members set active = false where id = $1', [mido]));
+  assert.equal((await as(mido, (q) => openCampaigns(q))).length, 0);
 });

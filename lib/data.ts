@@ -15,6 +15,8 @@ export type Ad = {
   /** اللينكات القديمة، الأحدث الأول. الحالي في post_url */
   links: { url: string; day: string; by: string | null }[]; link_day: string | null; link_by: string | null;
   shots: Shot[]; reviews: string[];
+  /** نتايج الحملة الحالية من الشيت، وسعر الواحدة */
+  results: { type: string | null; results: number; cost: number | null }[];
 };
 
 const AD = `select v.id, v.number, v.name, v.client_phone, v.caption, v.client_type, v.transferred, v.net, v.spend, v.days,
@@ -36,7 +38,9 @@ const AD = `select v.id, v.number, v.name, v.client_phone, v.caption, v.client_t
   coalesce((select json_agg(json_build_object('url', l.url, 'day', (l.at at time zone 'Africa/Cairo')::date, 'by', app.member_name(l.created_by)) order by l.id desc)
     from (select distinct on (url) * from app.ad_links where ad_id = v.id order by url, id desc) l where l.url is distinct from v.post_url), '[]') as links,
   cur.day as link_day, cur.by as link_by,
-  coalesce((select json_agg(member_id) from app.ad_reviews where ad_id = v.id), '[]') as reviews
+  coalesce((select json_agg(member_id) from app.ad_reviews where ad_id = v.id), '[]') as reviews,
+  coalesce((select json_agg(json_build_object('type', r.result_type, 'results', r.results, 'cost', r.spend / nullif(r.results, 0)) order by r.spend desc)
+    from (select result_type, sum(results) as results, sum(spend) as spend from app.ad_campaigns(v.id) where results is not null group by 1) r), '[]') as results
   from app.ads_v v
   left join lateral (select (at at time zone 'Africa/Cairo')::date::text as day, app.member_name(created_by) as by
     from app.ad_links where ad_id = v.id and url = v.post_url order by id desc limit 1) cur on true`;
@@ -92,9 +96,18 @@ export async function summary(q: Q, month: string | null) {
   return { ...a, ...o, clear, left: clear - o.savings };
 }
 
-export const daily = (q: Q, month: string) => q<{ day: number; count: number; transferred: number; profit: number }>(`select
-  extract(day from start_date)::int as day, count(*)::int as count, coalesce(sum(transferred),0)::float8 as transferred,
-  coalesce(sum(profit),0)::float8 as profit from app.ads_v where owner_id is null and to_char(start_date,'YYYY-MM')=$1 group by 1 order by 1`, [month]);
+export type Day = { day: number; count: number; transferred: number; profit: number; obligations: number; ours: number; costs: number; clear: number };
+/** مجموع clear في الشهر = صافي المكسب بعد المصاريف في summary */
+export const daily = (q: Q, month: string) => q<Day>(`select extract(day from d)::int as day, sum(n)::int as count, sum(tr)::float8 as transferred, sum(p)::float8 as profit,
+    sum(ob)::float8 as obligations, sum(us)::float8 as ours, sum(ob + us)::float8 as costs, (sum(p)::numeric - sum(ob + us))::float8 as clear
+  from (select start_date as d, 1 as n, coalesce(transferred, 0)::numeric as tr, coalesce(profit, 0)::numeric as p, 0::numeric as ob, 0::numeric as us from app.ads_v where owner_id is null
+    union all select date, 0, 0, 0, amount, 0 from app.obligations
+    union all select date, 0, 0, 0, 0, coalesce(spend, 0) from app.our_ads) x
+  where to_char(d, 'YYYY-MM') = $1 group by d having sum(n) > 0 or sum(ob + us) <> 0 order by d`, [month]);
+
+export type DayAd = { id: string; date: string; number: number; name: string; by: string; transferred: number | null; net: number; over: number; profit: number | null };
+export const dayAds = (q: Q, month: string) => q<DayAd>(`select id, start_date::text as date, number, name, created_by_name as by, transferred, net, over, profit
+  from app.ads_v where owner_id is null and to_char(start_date,'YYYY-MM')=$1 order by number desc`, [month]);
 
 export const byAccount = (q: Q, month: string | null) => q<{ name: string; count: number; transferred: number; profit: number; over: number }>(`select
   coalesce(account_name,'من غير حساب') as name, count(*)::int as count, coalesce(sum(transferred),0)::float8 as transferred,
@@ -159,6 +172,9 @@ export async function spendBoard(q: Q) {
 export type Loose = { id: string; name: string; account: string; spend: number; phone: string | null; fixed: boolean };
 /** حسابات العملاء اللي ينفع يترفع عليها شيت. حساب إعلاناتنا بيترفع من صفحته */
 export const sheetAccounts = (q: Q) => q<{ id: string; name: string }>('select id, name from app.ad_accounts where active and not ours order by name');
+export type OpenCampaign = { id: string; name: string; ad_account_id: string; account: string; phone: string; spend: number; results: number | null; result_type: string | null };
+/** حملات شغالة عليها رقم عميل ولسه ملهاش إعلان */
+export const openCampaigns = (q: Q) => q<OpenCampaign>('select * from app.open_campaigns()');
 /** للموظف: الحملات اللي متسجلتش وأرقامها، من غير الصرف */
 export const loosePhones = (q: Q) => q<Omit<Loose, 'spend'>>('select * from app.loose_campaigns()');
 /** حملة واحدة لسه متسجلتش، عشان نملا بيها فورم الإعلان */

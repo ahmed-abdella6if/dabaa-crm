@@ -91,6 +91,10 @@ textarea.input{resize:vertical;min-height:96px}
 .figs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
 .figs dt{font-size:12.5px;color:var(--ink-2)}.figs dd{font-weight:700;font-size:16px}
 .figs .profit dd{color:var(--good)}.figs .profit.neg dd,.figs .none dd{color:var(--bad)}
+.figs.res{grid-template-columns:minmax(0,1fr);background:var(--sand);border-radius:var(--r-s);padding:9px 12px}
+.hero .more{display:inline-flex;align-items:center;min-height:44px;text-decoration:underline;text-underline-offset:4px}
+#days{scroll-margin-top:16px}.days summary{gap:12px;min-height:44px;color:var(--ink)}.days summary::before{content:'‹';color:var(--ink-2);font-size:20px}.days details[open]>summary::before{transform:rotate(-90deg)}
+.days .grow>.small{display:block;font-weight:400}.days .sum{font-size:18px}.days .in{padding:6px 0 4px;padding-inline-start:20px}.days .in b{overflow-wrap:anywhere}
 .shots{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .shot{position:relative;aspect-ratio:4/3;border-radius:var(--r-s);overflow:hidden;border:1px solid var(--line);background:var(--sand);display:grid;place-items:center;text-align:center;font-size:13px;font-weight:600;color:var(--collar);cursor:pointer;padding:0;width:100%}
 .shot img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:top}

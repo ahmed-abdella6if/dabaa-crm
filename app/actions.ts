@@ -206,9 +206,9 @@ export async function fixCampaignPhone(id: string, raw: string): Promise<State> 
   if (!phone) return { error: 'الرقم مش مظبوط. اكتبه كامل، زي 01012345678.' };
   const [r] = isId(id) ? await auth.run((q) => q<{ ok: boolean }>('select app.fix_campaign_phone($1, $2) as ok', [id, phone])) : [];
   if (!r?.ok) return { error: 'الحملة دي اتسجلت أو مبقتش موجودة. حدّث الصفحة.' };
-  await asSystem(autolink);
+  const [c] = await asSystem(async (q) => { await autolink(q); return q<{ link: string | null }>('select link from app.campaigns where id = $1', [id]); });
   done();
-  return { ok: 'اتحفظ.' };
+  return { ok: c?.link ? 'اتحفظ، واتربط بإعلانه.' : 'اتحفظ. ظهر في الأساسي وسط الإعلانات النشطة.' };
 }
 
 export async function linkCampaign(id: string, target: string): Promise<State> {
