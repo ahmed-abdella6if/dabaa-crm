@@ -6,7 +6,7 @@ import { deleteEntry, saveEntry } from '@/app/actions';
 import type { State } from '@/lib/ops';
 import { Pick, sendShot } from './shots';
 
-export type Field = { name: string; label: string; money?: boolean; required?: boolean; hint?: string; options?: [string, string][]; suggest?: string[]; lock?: boolean };
+export type Field = { name: string; label: string; money?: boolean; /** بيظهر تحت التاريخ */ date?: boolean; required?: boolean; hint?: string; options?: [string, string][]; suggest?: string[]; lock?: boolean };
 type P = { kind: string; title: string; fields: Field[]; today: string; shot?: string; value?: Record<string, any>; soft?: boolean };
 
 export function EntryButton(p: P) {
@@ -36,12 +36,13 @@ function Form({ kind, title, fields, today, shot, value, close }: P & { close: (
   return (
     <form className="stack" onSubmit={(e) => { e.preventDefault(); const f = new FormData(e.currentTarget); go(() => act(f)); }}>
       <h2>{value ? 'تعديل' : title}</h2><input type="hidden" name="kind" value={kind} />
-      {fields.map((f) => <label key={f.name} className="field"><span>{f.label}</span>
+      {fields.filter((f) => !f.date).map((f) => <label key={f.name} className="field"><span>{f.label}</span>
         {f.options ? <select className="input" name={f.name} defaultValue={value?.[f.name] ?? f.options[0][0]}>{f.options.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select>
           : <input className="input" name={f.name} defaultValue={value?.[f.name] ?? ''} inputMode={f.money ? 'decimal' : undefined} required={f.required} readOnly={f.lock} list={f.suggest ? `s-${f.name}` : undefined} />}
         {f.suggest && <datalist id={`s-${f.name}`}>{f.suggest.map((x) => <option key={x} value={x} />)}</datalist>}
         {f.hint && <small>{f.hint}</small>}</label>)}
-      <label className="field"><span>التاريخ</span><input className="input" type="date" name="date" defaultValue={value?.date ?? today} required /></label>
+      <label className="field"><span>{fields.some((f) => f.date) ? 'بدأ يوم' : 'التاريخ'}</span><input className="input" type="date" name="date" defaultValue={value?.date ?? today} required /></label>
+      {fields.filter((f) => f.date).map((f) => <label key={f.name} className="field"><span>{f.label}</span><input className="input" type="date" name={f.name} defaultValue={value?.[f.name] ?? ''} required={f.required} />{f.hint && <small>{f.hint}</small>}</label>)}
       {shot && <Pick label={value?.shot ? `غيّر ${shot}` : shot} file={file} onPick={setFile} />}
       {s.error && <p className="alert e" role="alert">{s.error}</p>}
       <div className="row"><button className="btn p grow" disabled={busy}>{busy ? 'بيتحفظ…' : 'احفظ'}</button><button type="button" className="btn" onClick={close}>إلغاء</button></div>

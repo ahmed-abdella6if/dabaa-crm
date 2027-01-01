@@ -60,7 +60,7 @@ export const TOOLS = [
   write('link_campaign', 'يربط حملة من ميتا بإعلان عميل، أو يعلّمها إعلاناتنا أو برايفت.', { campaign_id: s('من search_campaigns'), target: s('رقم التفعيلة، أو ad_id، أو ours، أو private') }, ['campaign_id', 'target']),
   write('fix_campaign_phone', 'يصلّح رقم العميل على حملة مش مربوطة، فتتربط بإعلانه لوحدها.', { campaign_id: s('من search_campaigns'), phone: s('الرقم الصح') }, ['campaign_id', 'phone']),
   write('save_entry', 'يسجل أو يعدّل سطر: التزام، تحويش، صرف على إعلاناتنا، أو برايفت ضبع. للتعديل ابعت id واللي هيتغير بس.', {
-    kind: { type: 'string', enum: ['obligations', 'savings', 'ours', 'private'] }, id: s('للتعديل بس'), name: s('الاسم. في التحويش اسم الشخص'), amount: n('المبلغ. في البرايفت: الصافي أو مبلغ التحويل'), date: s('YYYY-MM-DD. من غيره النهارده'),
+    kind: { type: 'string', enum: ['obligations', 'savings', 'ours', 'private'] }, id: s('للتعديل بس'), name: s('الاسم. في التحويش اسم الشخص'), amount: n('المبلغ. في البرايفت: الصافي أو مبلغ التحويل'), date: s('YYYY-MM-DD. من غيره النهارده'), end_date: s('YYYY-MM-DD. تاريخ انتهاء إعلان البرايفت. مش لازم'),
     category: { type: 'string', enum: ['salary', 'rent', 'bills', 'other'], description: 'للالتزامات بس' }, private_type: { type: 'string', enum: ['ad', 'transfer'], description: 'للبرايفت الجديد: إعلان بصافي، ولا تحويل' } }, ['kind']),
 ];
 
@@ -133,7 +133,7 @@ const reads: Record<string, (q: Q, a: Args) => Promise<unknown>> = {
   async my_private(q, a) {
     const m = monthOf(a), r = await privateEntries(q, m), sum = (k: string) => r.reduce((x, e) => x + (e[k] ?? 0), 0);
     return { month: m ?? 'all', net_total: sum('net'), transferred_total: sum('transferred'), left_from_all_months: await privateLeft(q),
-      ads: r.filter((e) => e.net != null).map((e) => (e.ad_id ? { ad_id: e.ad_id, ad_number: e.number, name: e.name, date: e.date, net: e.net, spent: e.spend, added_by: e.by } : { id: e.id, name: e.name, date: e.date, net: e.net })), transfers: r.filter((e) => e.net == null).map(({ id, name, date, transferred }) => ({ id, name, date, transferred })),
+      ads: r.filter((e) => e.net != null).map((e) => (e.ad_id ? { ad_id: e.ad_id, ad_number: e.number, name: e.name, date: e.date, net: e.net, spent: e.spend, added_by: e.by } : { id: e.id, name: e.name, date: e.date, end_date: e.ends_on, net: e.net })), transfers: r.filter((e) => e.net == null).map(({ id, name, date, transferred }) => ({ id, name, date, transferred })),
       sheet_campaigns: (await privateCampaigns(q)).slice(0, 60).map(({ key, ...c }) => c),
       campaigns_on_company_accounts: await q(`select id as campaign_id, name, running, spend::float8 as spend from app.campaigns where link = 'private' order by running desc, spend desc limit 60`) };
   },
@@ -198,9 +198,10 @@ const writes: Record<string, (q: Q, a: Args, me: Who, dry: boolean) => Promise<D
     if (old?.auto || old?.linked) bad('السطر ده بيتحدث من الشيت لوحده.');
     if (!old && a.kind === 'private' && !['ad', 'transfer'].includes(a.private_type)) bad('حدد البرايفت ده إعلان ولا تحويل.');
     const transfer = a.kind === 'private' && (old ? old.net == null : a.private_type === 'transfer'), money_key = a.kind !== 'private' ? 'amount' : transfer ? 'transferred' : 'net';
-    const v = { name: a.name ?? old?.name, date: a.date ?? old?.date ?? cairoToday(), amount: a.amount ?? old?.[money_key] };
-    must(await writeEntry(q, me, form({ kind: a.kind, id, name: v.name, date: v.date, [money_key]: v.amount ?? '', category: a.category ?? old?.category })));
-    return { text: `${old ? `تعديل ${label} (كان ${old.name}، ${money(old[money_key])}، ${dayLabel(old.date)})` : `${label}${transfer ? ' (تحويل)' : ''} جديد`}: ${v.name ?? 'تحويل'}، ${money(Number(v.amount))} ج، يوم ${v.date}` };
+    const v = { name: a.name ?? old?.name, date: a.date ?? old?.date ?? cairoToday(), amount: a.amount ?? old?.[money_key], ends: a.end_date ?? old?.ends_on };
+    if (a.end_date && (a.kind !== 'private' || transfer)) bad('تاريخ الانتهاء لإعلان البرايفت بس.');
+    must(await writeEntry(q, me, form({ kind: a.kind, id, name: v.name, date: v.date, [money_key]: v.amount ?? '', ends_on: v.ends, category: a.category ?? old?.category })));
+    return { text: `${old ? `تعديل ${label} (كان ${old.name}، ${money(old[money_key])}، ${dayLabel(old.date)})` : `${label}${transfer ? ' (تحويل)' : ''} جديد`}: ${v.name ?? 'تحويل'}، ${money(Number(v.amount))} ج، يوم ${v.date}${v.ends ? `، وينتهي ${v.ends}` : ''}` };
   },
 };
 

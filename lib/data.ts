@@ -123,7 +123,7 @@ export const entries = (q: Q, kind: 'ours' | 'obligations' | 'savings' | 'privat
   ours: `select id, name, date::text as date, spend::float8 as amount, exists (select 1 from app.campaigns c where c.our_ad_id=t.id) as linked, campaign_id is not null as auto from app.our_ads t`,
   obligations: `select id, name, date::text as date, amount::float8 as amount, category from app.obligations t`,
   savings: `select id, person as name, date::text as date, amount::float8 as amount from app.savings t`,
-  private: `select id, name, date::text as date, net::float8 as net, transferred::float8 as transferred, spent::float8 as spent,
+  private: `select id, name, date::text as date, ends_on::text as ends_on, net::float8 as net, transferred::float8 as transferred, spent::float8 as spent,
     (select f.id from app.files f where f.private_entry_id=t.id order by created_at desc limit 1) as shot from app.private_entries t`,
 }[kind] + ` where ${inMonth('date')} order by date desc, created_at desc`, [month]);
 

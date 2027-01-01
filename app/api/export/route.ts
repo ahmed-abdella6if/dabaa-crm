@@ -21,7 +21,7 @@ export async function GET(req: Request) {
     ['إعلاناتنا', 'select date::text as "التاريخ", name as "الاسم", spend::float8 as "صرف" from app.our_ads order by date'],
     ['الالتزامات', 'select date::text as "التاريخ", name as "الاسم", amount::float8 as "المبلغ" from app.obligations order by date'],
     ['تحويش', 'select date::text as "التاريخ", person as "مين", amount::float8 as "المبلغ" from app.savings order by date'],
-    ['البرايفت بتاعي', 'select date::text as "التاريخ", name as "الاسم", net::float8 as "الصافي", transferred::float8 as "حول", spent::float8 as "صرف" from app.private_entries order by date'],
+    ['البرايفت بتاعي', 'select date::text as "التاريخ", ends_on::text as "الانتهاء", name as "الاسم", net::float8 as "الصافي", transferred::float8 as "حول", spent::float8 as "صرف" from app.private_entries order by date'],
     ['شيت البرايفت', `select name as "الحملة", case when running then 'شغالة' else 'وقفت' end as "الحالة", spend::float8 as "صرف", results::float8 as "النتايج" from app.private_campaigns order by running desc, spend desc`],
   ];
   const { default: write } = await import('write-excel-file/node');

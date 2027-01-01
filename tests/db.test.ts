@@ -13,7 +13,7 @@ import { ingestPrivate, privateCampaigns } from '../lib/private-sheet.ts';
 import { callTool, claudeOwner, TOOLS, type Ctx } from '../lib/claude.ts';
 import { addOursAccount, oursAccounts, oursCampaigns } from '../lib/ours.ts';
 import { matchCampaign } from '../lib/match.ts';
-import { writeAd, writeNote } from '../lib/ops.ts';
+import { writeAd, writeEntry, writeNote } from '../lib/ops.ts';
 import { adCampaigns, byAccount, counts, daily, dayAds, openCampaigns, pendingNotes, privateEntries, privateLeft, spendBoard, summary, listAds, sheetAccounts, watchAds } from '../lib/data.ts';
 
 let db: Backend, dab3: string, khaled: string, mona: string, mido: string, acc: string;
@@ -976,4 +976,25 @@ test('المشاهد: الشغال ونتايجه بس، من غير فلوس و
   await denied(as(dab3, (q) => q(`update app.members set role = 'admin' where id = $1`, [v])));
   await as(dab3, (q) => q(`update app.members set active = false where id = $1`, [v]));
   assert.equal((await as(v, watchAds)).length, 0);
+});
+
+test('برايفت ضبع: تاريخ انتهاء للإعلان، مش لازم، ومينفعش قبل البداية', async () => {
+  const me = { id: dab3, role: 'admin' as const, private_kind: 'net' as const };
+  const save = (o: Record<string, string>) => { const f = new FormData(); for (const [k, v] of Object.entries({ kind: 'private', name: 'له_نهاية', date: '2024-02-01', net: '300', ...o })) f.set(k, v); return as(dab3, (q) => writeEntry(q, me, f)); };
+  const get = async (id: string) => (await as(dab3, (q) => privateEntries(q, '2024-02'))).find((e) => e.id === id)!;
+  const id = (await save({ ends_on: '2024-02-10' })).id!;
+  assert.equal((await get(id)).ends_on, '2024-02-10');
+  assert.match((await save({ ends_on: '2024-01-31' })).error!, /بعد تاريخ البداية/);
+  assert.match((await save({ ends_on: 'بكرة' })).error!, /مش مظبوط/);
+  await save({ id, net: '350' }); // متبعتش: يفضل
+  assert.deepEqual([(await get(id)).ends_on, (await get(id)).net], ['2024-02-10', 350]);
+  await tool('save_entry', { kind: 'private', id, amount: 400, confirmed: true });
+  assert.equal((await get(id)).ends_on, '2024-02-10');
+  await tool('save_entry', { kind: 'private', id, end_date: '2024-02-12', confirmed: true });
+  assert.equal((await tool('my_private', { month: '2024-02' })).ads.find((e: any) => e.id === id).end_date, '2024-02-12');
+  await assert.rejects(tool('save_entry', { kind: 'savings', name: 'x', amount: 1, end_date: '2024-02-12', confirmed: true }), /البرايفت بس/);
+  await save({ id, ends_on: '' }); // اتفضّت: تتشال
+  assert.equal((await get(id)).ends_on, null);
+  assert.ok((await save({})).id);
+  assert.ok((await save({ transferred: '50' })).id);
 });

@@ -122,6 +122,10 @@ export async function writeEntry(q: Q, me: Who, f: FormData): Promise<State> {
   const name = str(f, 'name').slice(0, 200) || (moved ? 'تحويل' : '');
   if (!name) return { error: 'اكتب الاسم.' };
   if (!isDate(date)) return { error: 'اختار التاريخ.' };
+  // تاريخ انتهاء إعلان ضبع. لو متبعتش يفضل زي ما هو
+  const ends = str(f, 'ends_on');
+  if (ends && !isDate(ends)) return { error: 'تاريخ الانتهاء مش مظبوط.' };
+  if (ends && ends < date) return { error: 'تاريخ الانتهاء لازم يكون بعد تاريخ البداية.' };
   const save = async (q: Q, table: string, cols: Record<string, unknown>) => {
     const k = Object.keys(cols), v = Object.values(cols);
     const r = id
@@ -138,7 +142,7 @@ export async function writeEntry(q: Q, me: Who, f: FormData): Promise<State> {
     }
     if (kind === 'private') return save(q, 'private_entries', moved
       ? { name, date, net: null, transferred: need(parseAmount(str(f, 'transferred')), 'حوّلت كام') }
-      : me.private_kind === 'net' ? { name, date, net: need(parseAmount(str(f, 'net')), 'الصافي') }
+      : me.private_kind === 'net' ? { name, date, net: need(parseAmount(str(f, 'net')), 'الصافي'), ...(f.has('ends_on') && { ends_on: ends || null }) }
       : { name, date, transferred: opt(f, 'transferred', 'حول كام'), spent: opt(f, 'spent', 'صرف كام') });
     throw new SheetError('نوع مش معروف.');
   })();

@@ -27,7 +27,7 @@ export default async function Page({ searchParams }: { searchParams: SP }) {
   const tag = (e: Entry) => e.ad_id && <Link className="pill" href={`/app/ads/${e.ad_id}`}>{e.number != null && <>تفعيلة {e.number} · </>}{e.by}</Link>;
   const moved = (e: Entry) => e.net == null;
   return net
-    ? <EntryPage {...base} add="ضيف إعلان" fields={() => [{ name: 'name', label: 'اسم الإعلان', required: true }, { name: 'net', label: 'الصافي', money: true, required: true }]}
+    ? <EntryPage {...base} add="ضيف إعلان" fields={() => [{ name: 'name', label: 'اسم الإعلان', required: true }, { name: 'net', label: 'الصافي', money: true, required: true }, { name: 'ends_on', label: 'تاريخ الانتهاء', date: true, hint: 'مش لازم.' }]}
         second={{ main: 'الإعلانات', title: 'التحويلات', add: 'ضيف تحويل', empty: 'لسه مفيش تحويلات في المدة دي.', is: moved, line: (e) => <>{shot(e)}<b>{money(e.transferred)}</b></>,
           fields: [{ name: 'transferred', label: 'حوّلت كام', money: true, required: true }, { name: 'name', label: 'حوّلت لمين', hint: 'مش لازم.' }] }}
         stats={(r, x) => [['عدد الإعلانات', String(r.filter((e) => !moved(e)).length)], ['توتال الصافي', money(sum(r, 'net'))], ['توتال التحويل', money(sum(r, 'transferred'))],
