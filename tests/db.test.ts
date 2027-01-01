@@ -694,6 +694,7 @@ test('إعلان تبع ضبع: صافي بس، بره حسابات الشركة
   assert.deepEqual([await seen(dab3), await seen(mona), await seen(khaled), await seen(mido)], [1, 1, 0, 0]);
   const [a] = await as(dab3, (q) => listAds(q, { id }));
   assert.deepEqual([a.transferred, a.net, a.profit, a.owner_id, a.client_phone, a.created_by_name], [null, 800, null, dab3, '01088000111', 'mona']);
+  assert.equal(a.number, null); // حتى لو رقم التفعيلة اتبعت، مبيتسجلش
   // حسابات الشركة زي ما هي عند الاتنين، والصافي نزل في برايفت ضبع
   assert.deepEqual([await month(dab3), await month(khaled)], [m0, k0]);
   assert.equal(await as(dab3, privateLeft), left0 + 800);
@@ -726,12 +727,18 @@ test('إعلان تبع ضبع: صافي بس، بره حسابات الشركة
   // كلود
   const s = await tool('search_ads', { search: '01088000111' });
   assert.deepEqual([s.totals.ads, s.dab3_totals.net, s.ads[0].for_dab3], [0, 800, true]);
-  assert.ok((await tool('my_private', { month: 'all' })).ads.some((x: any) => x.ad_number === a.number && x.net === 800));
-  assert.match(await tool('add_ad', { activation: 90002, name: 'ضبع كلود', client_phone: '01088000222', client_type: 'old', net: 300, days: 2, ad_account: 'a', post_url: 'https://x.test/k', for_dab3: true }), /معاينة.*تبع ضبع.*الصافي 300/s);
-  await tool('update_ad', { number: a.number, net: 900, confirmed: true });
+  assert.ok((await tool('my_private', { month: 'all' })).ads.some((x: any) => x.ad_id === id && x.ad_number === null && x.net === 800));
+  assert.match(await tool('add_ad', { name: 'ضبع كلود', client_phone: '01088000222', client_type: 'old', net: 300, days: 2, ad_account: 'a', post_url: 'https://x.test/k', for_dab3: true }), /معاينة.*تبع ضبع.*الصافي 300/s);
+  await tool('update_ad', { ad_id: s.ads[0].ad_id, net: 900, confirmed: true });
+  await assert.rejects(tool('update_ad', { ad_id: id, activation: 90003, confirmed: true }), /ملوش رقم/);
+  await assert.rejects(tool('update_ad', { ad_id: id, for_dab3: false, line: 'main', transferred: 1200, confirmed: true }), /اكتب رقم التفعيلة/);
+  assert.equal((await tool('get_ad', { ad_id: id })).net, 900);
+  await assert.rejects(tool('get_ad', {}), /مفيش تفعيلة/);
   assert.deepEqual((({ net, transferred, owner_id }) => [net, transferred, owner_id])((await as(dab3, (q) => listAds(q, { id })))[0]), [900, null, dab3]);
   // اتسجل غلط: الموظف يرجّعه إعلان عميل
-  await save({ id, for: 'menna', transferred: '1200' });
+  assert.match((await save({ id, for: 'menna', transferred: '1200', activation: '' })).error!, /اكتب رقم التفعيلة/);
+  await save({ id, for: 'menna', transferred: '1200', activation: '70001' });
+  assert.equal((await ad(id)).number, 70001);
   assert.equal(await seen(khaled), 1);
   assert.equal(await as(dab3, privateLeft), left0);
   // العميل: على الرقم الأساسي ولا رقم منة. الاتنين في حسابات الشركة، والقديم من غير تحديد يفضل زي ما هو
@@ -746,6 +753,7 @@ test('إعلان تبع ضبع: صافي بس، بره حسابات الشركة
   assert.equal(await whose(c1), 'main');
   await save({ id: c1, for: 'khaled' });
   assert.equal(await whose(c1), 'khaled');
+  assert.equal((await ad(c1)).number, null); // بقى برايفت: رقمه اتشال
   assert.equal(await profit(), p0);
   assert.equal(await whose(co.id), 'client');
   await save({ id: co.id, transferred: '1300' });
@@ -875,7 +883,7 @@ test('رقم اتسجل على حملة شغالة: تظهر مع الإعلان
   assert.equal((await as(mido, (q) => openCampaigns(q))).length, 0);
 });
 
-test('رقم التفعيلة: الموظف بيكتبه، ومبيتكررش حتى مع البرايفت، والممسوح يرجع متاح', async () => {
+test('رقم التفعيلة: الموظف بيكتبه، ومبيتكررش، والبرايفت من غير رقم، والممسوح يرجع متاح', async () => {
   const w = { id: mona, role: 'staff' as const, private_kind: 'net' as const };
   const f = (o: Record<string, string>) => { const x = new FormData(); for (const [k, v] of Object.entries({ for: 'main', name: 'برقمه', client_phone: '01099000777', client_type: 'new', transferred: '900', net: '700', days: '5',
     start_date: cairoToday(), ad_account_id: acc, post_url: 'https://x.test/n', ...o })) x.set(k, v); return x; };
@@ -893,10 +901,14 @@ test('رقم التفعيلة: الموظف بيكتبه، ومبيتكررش ح
   assert.match((await save({ id, activation: '' })).error!, /اكتب رقم التفعيلة/);
   await save({ id, activation: '60002' });
   assert.equal(await num(id), 60002);
-  // برايفت خالد مش ظاهر لضبع، بس رقمه محجوز برضه
+  // تبع ضبع أو خالد: من غير رقم، وأكتر من واحد عادي
+  for (const who of ['khaled', 'khaled', 'dab3']) assert.equal(await num((await save({ for: who })).id!), null);
   await save({ for: 'khaled', activation: '60003' });
-  const admin = { id: dab3, role: 'admin' as const, private_kind: 'net' as const };
-  assert.match((await as(dab3, (q) => writeAd(q, admin, f({ activation: '60003' })))).error!, /متسجل لإعلان تاني/);
+  assert.ok((await save({ activation: '60003' })).id);
+  // ومن غير رقم وبقى لعميل: لازم رقم، حتى لو الخانة متبعتتش
+  const p = (await save({ for: 'dab3' })).id!;
+  assert.match((await save({ id: p })).error!, /اكتب رقم التفعيلة/);
+  await assert.rejects(as(mona, (q) => q('update app.ads set owner_id = null where id = $1', [p])), /ads_client_number/);
   // الممسوح رقمه يرجع
   await as(dab3, (q) => q('update app.ads set deleted_at = now() where id = $1', [id]));
   assert.ok((await save({ activation: '60002' })).id);
@@ -927,8 +939,8 @@ test('ضبع يسجل إعلان تبع خالد: يدخل برايفت خالد
     const args: any = { get_ad: { number: other.number }, list_entries: { kind: 'ours', month: 'all' }, search_ads: { month: 'all' }, my_private: { month: 'all' } };
     assert.ok(!(await callTool(t.name, args[t.name] ?? {}, claude())).includes('لخالد'), t.name);
   }
-  await assert.rejects(tool('get_ad', { number: a.number }), /مفيش تفعيلة/);
-  await assert.rejects(tool('update_ad', { number: a.number, net: 1, confirmed: true }), /مفيش تفعيلة/);
+  await assert.rejects(tool('get_ad', { ad_id: a.id }), /مفيش إعلان/);
+  await assert.rejects(tool('update_ad', { ad_id: a.id, net: 1, confirmed: true }), /مفيش إعلان/);
   // ولا يسجل لخالد من ورا الخانة
   await assert.rejects(tool('add_ad', { activation: 90010, name: 'x', client_phone: '01088000778', client_type: 'old', net: 300, days: 2, ad_account: 'a', post_url: 'https://x.test/k', line: 'khaled', confirmed: true }), /لمين/);
 });

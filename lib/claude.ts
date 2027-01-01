@@ -31,16 +31,17 @@ const read = (name: string, description: string, properties: object = {}, requir
 const write = (name: string, description: string, properties: object, required: string[], ask = true) =>
   ({ name, description: ask ? `${description} من غير confirmed بيرجع معاينة بس ومبيغيرش حاجة.` : description,
     inputSchema: { type: 'object', properties: ask ? { ...properties, confirmed } : properties, required }, annotations: { readOnlyHint: false, destructiveHint: ask, openWorldHint: false } });
-const AD = { activation: n('رقم التفعيلة اللي الفريق بيكتبه للإعلان. مبيتكررش. اسأل ضبع عليه ومتخترعوش'), name: s('اسم الحملة زي ما هو على Ads Manager'), client_phone: s('رقم العميل'), client_type: { type: 'string', enum: ['new', 'old'], description: 'عميل جديد ولا قديم' },
+const ad_id = s('للإعلان اللي ملوش رقم تفعيلة (تبع ضبع). من search_ads أو my_private');
+const AD = { activation: n('رقم التفعيلة اللي الفريق بيكتبه لإعلان العميل، ولازم معاه. مبيتكررش. اسأل ضبع عليه ومتخترعوش. إعلان تبع ضبع ملوش رقم'), name: s('اسم الحملة زي ما هو على Ads Manager'), client_phone: s('رقم العميل'), client_type: { type: 'string', enum: ['new', 'old'], description: 'عميل جديد ولا قديم' },
   transferred: n('العميل محول كام'), net: n('الصافي'), days: n('عدد الأيام'), start_date: s('YYYY-MM-DD'), ad_account: s('اسم الحساب الإعلاني من list_ad_accounts'), caption: s('كابشن البوست'),
-  for_dab3: { type: 'boolean', description: 'true = إعلان تبع ضبع: بالصافي بس ومن غير transferred. من غيره = إعلان عميل للشركة، ولازم transferred و line' },
+  for_dab3: { type: 'boolean', description: 'true = إعلان تبع ضبع: بالصافي بس ومن غير transferred ولا activation. من غيره = إعلان عميل للشركة، ولازم activation و transferred و line' },
   line: { type: 'string', enum: ['main', 'menna'], description: 'لإعلان العميل: جه على الرقم الأساسي (main) ولا رقم منة (menna). اسأل ضبع لو مش واضح' } };
 
 export const TOOLS = [
   read('company_summary', 'حسابات الشركة في شهر أو من الأول: عدد الإعلانات، المحول، الصافي، المكسب، الالتزامات، إعلاناتنا، التحويش، الباقي، وتقسيمة الحسابات والأيام. ومعاها وضع النهارده.', { month }),
   read('search_ads', 'يدوّر في الإعلانات. totals = إعلانات الشركة، و dab3_totals = إعلانات ضبع. كل الفلاتر اختيارية.', { search: s('اسم أو رقم تفعيلة أو تليفون'), month, day: s('بدأ يوم YYYY-MM-DD'),
     status: { type: 'string', enum: ['active', 'waiting', 'done'], description: 'نشط، منتظر السحب، خالص' }, staff: s('اسم اللي سجله'), ends_within_days: n('النشط اللي هيخلص خلال كام يوم. 1 = بكرة'), over_net: { type: 'boolean', description: 'اللي صرف زيادة عن الصافي بس' } }),
-  read('get_ad', 'كل تفاصيل إعلان واحد: الفلوس والأيام واللينكات والتبديلات وحملاته على ميتا.', { number: n('رقم التفعيلة') }, ['number']),
+  read('get_ad', 'كل تفاصيل إعلان واحد: الفلوس والأيام واللينكات والتبديلات وحملاته على ميتا. ابعت number أو ad_id.', { number: n('رقم التفعيلة'), ad_id }),
   read('staff_report', 'كل واحد في الفريق سجل كام إعلان ومكسبهم كام في الشهر.', { month }),
   read('spend_alerts', 'نتائج الصرف دلوقتي: اللي لازم يتقفل، اللي قرب يخلص، اللي محولش، والحملات الشغالة اللي مش متسجلة.'),
   read('pending_notes', 'ملاحظات الموظفين على الإعلانات اللي ضبع لسه مراجعهاش. المراجعة نفسها من الداشبورد.'),
@@ -52,11 +53,11 @@ export const TOOLS = [
     'لو الملف xlsx حوّله CSV. الأعمدة المطلوبة: Campaign name و Amount spent. ومعاهم لو موجودين: Campaign delivery, Results, Result indicator, Reach, Impressions, Reporting ends, Campaign ID, Campaign budget, Campaign budget type, Ad set budget, Ad set budget type, Starts, Ends. أي عمود تاني ممكن يتشال.',
   { ad_account: s('اسم الحساب الإعلاني زي ما بيرجع من list_ad_accounts'), csv: s('محتوى الملف CSV، أول سطر فيه أسماء الأعمدة') }, ['ad_account', 'csv'], false),
   write('upload_private_report', 'زي upload_ads_report، بس لشيت حملات ضبع البرايفت. مبيدخلش في حسابات الشركة. متستخدمهاش إلا لو قال إن الشيت برايفت.', { csv: s('محتوى الملف CSV') }, ['csv'], false),
-  write('add_ad', 'يسجل إعلان عميل جديد.', { ...AD, post_url: s('لينك البوست') }, ['activation', 'name', 'client_phone', 'client_type', 'net', 'days', 'ad_account', 'post_url']),
-  write('update_ad', 'يعدّل بيانات إعلان. ابعت اللي هيتغير بس. اللينك من add_ad_link.', { number: n('رقم التفعيلة الحالي. لتغييره ابعت الجديد في activation'), ...AD }, ['number']),
-  write('add_ad_link', 'لينك بوست جديد للإعلان. القديم بيفضل في السجل.', { number: n('رقم التفعيلة'), url: s('اللينك') }, ['number', 'url']),
-  write('add_note', 'يكتب ملاحظة على إعلان.', { number: n('رقم التفعيلة'), note: s('الملاحظة') }, ['number', 'note']),
-  write('link_campaign', 'يربط حملة من ميتا بإعلان عميل، أو يعلّمها إعلاناتنا أو برايفت.', { campaign_id: s('من search_campaigns'), target: s('رقم التفعيلة، أو ours، أو private') }, ['campaign_id', 'target']),
+  write('add_ad', 'يسجل إعلان عميل جديد.', { ...AD, post_url: s('لينك البوست') }, ['name', 'client_phone', 'client_type', 'net', 'days', 'ad_account', 'post_url']),
+  write('update_ad', 'يعدّل بيانات إعلان. ابعت اللي هيتغير بس. اللينك من add_ad_link.', { number: n('رقم التفعيلة الحالي. لتغييره ابعت الجديد في activation'), ad_id, ...AD }, []),
+  write('add_ad_link', 'لينك بوست جديد للإعلان. القديم بيفضل في السجل.', { number: n('رقم التفعيلة'), ad_id, url: s('اللينك') }, ['url']),
+  write('add_note', 'يكتب ملاحظة على إعلان.', { number: n('رقم التفعيلة'), ad_id, note: s('الملاحظة') }, ['note']),
+  write('link_campaign', 'يربط حملة من ميتا بإعلان عميل، أو يعلّمها إعلاناتنا أو برايفت.', { campaign_id: s('من search_campaigns'), target: s('رقم التفعيلة، أو ad_id، أو ours، أو private') }, ['campaign_id', 'target']),
   write('fix_campaign_phone', 'يصلّح رقم العميل على حملة مش مربوطة، فتتربط بإعلانه لوحدها.', { campaign_id: s('من search_campaigns'), phone: s('الرقم الصح') }, ['campaign_id', 'phone']),
   write('save_entry', 'يسجل أو يعدّل سطر: التزام، تحويش، صرف على إعلاناتنا، أو برايفت ضبع. للتعديل ابعت id واللي هيتغير بس.', {
     kind: { type: 'string', enum: ['obligations', 'savings', 'ours', 'private'] }, id: s('للتعديل بس'), name: s('الاسم. في التحويش اسم الشخص'), amount: n('المبلغ. في البرايفت: الصافي أو مبلغ التحويل'), date: s('YYYY-MM-DD. من غيره النهارده'),
@@ -70,11 +71,13 @@ function monthOf(a: Args): string | null {
   if (!m) return cairoToday().slice(0, 7);
   return m === 'all' ? null : /^\d{4}-(0[1-9]|1[0-2])$/.test(m) ? m : bad('الشهر يتكتب كده: 2026-12، أو all.');
 }
-async function findAd(q: Q, number: unknown) {
-  const k = Number(number);
+async function findAd(q: Q, a: Args) {
+  const id = String(a.ad_id ?? '').trim(), k = Number(a.number ?? NaN);
+  if (id) return (isId(id) && (await listAds(q, { id }))[0]) || bad('مفيش إعلان بالـ ad_id ده.');
   const [r] = Number.isInteger(k) ? await q<{ id: string }>('select id from app.ads_v where number = $1', [k]) : [];
   return r ? (await listAds(q, { id: r.id }))[0] : bad('مفيش تفعيلة بالرقم ده.');
 }
+const called = (ad: { number: number | null; name: string }) => (ad.number == null ? `إعلان تبع ضبع (${ad.name})` : `تفعيلة ${ad.number} (${ad.name})`);
 const campaign = async (q: Q, id: unknown) => (await q<{ id: string; name: string; link: string | null; ours: boolean }>(`select c.id, c.name, c.link, a.ours
   from app.campaigns c join app.ad_accounts a on a.id = c.ad_account_id where c.id::text = $1`, [String(id ?? '')]))[0] ?? bad('الحملة دي مش موجودة. هات campaign_id من search_campaigns.');
 const form = (o: Args) => { const f = new FormData(); for (const [k, v] of Object.entries(o)) if (v !== null && v !== undefined) f.set(k, String(v)); return f; };
@@ -98,14 +101,14 @@ const reads: Record<string, (q: Q, a: Args) => Promise<unknown>> = {
       and ($6::text is null or strpos(lower(created_by_name), lower($6)) > 0) and ($7::int is null or (status = 'active' and remaining <= $7)) and (not $8::boolean or over > 0)`;
     const total = (who: string) => q(`select count(*)::int as ads, coalesce(sum(transferred),0)::float8 as transferred, coalesce(sum(net),0)::float8 as net, coalesce(sum(spend),0)::float8 as spent, coalesce(sum(profit),0)::float8 as profit ${w} and owner_id ${who}`, p);
     const [t] = await total('is null'), [{ ads: mine, net, spent }] = await total('is not null');
-    const ads = await q(`select number, name, client_phone, client_type, status, transferred, net, spend, over as spent_over_net, profit, start_date::text as start_date, days, remaining as days_left,
-      account_name as ad_account, created_by_name as added_by, owner_id is not null as for_dab3, line ${w} order by v.start_date desc, number desc limit 60`, p);
+    const ads = await q(`select id as ad_id, number, name, client_phone, client_type, status, transferred, net, spend, over as spent_over_net, profit, start_date::text as start_date, days, remaining as days_left,
+      account_name as ad_account, created_by_name as added_by, owner_id is not null as for_dab3, line ${w} order by v.start_date desc, number desc nulls last, v.created_at desc limit 60`, p);
     return { totals: t, dab3_totals: { ads: mine, net, spent }, shown: ads.length, ads };
   },
   async get_ad(q, a) {
-    const { id, ad_account_id, created_by, owner_id, for: whose, notes, shots, reviews, swaps, ...ad } = await findAd(q, a.number);
+    const { id, ad_account_id, created_by, owner_id, for: whose, notes, shots, reviews, swaps, ...ad } = await findAd(q, a);
     const names = reviews.length ? await q<{ name: string }>('select name from app.members where id::text in (select jsonb_array_elements_text($1::text::jsonb))', [JSON.stringify(reviews)]) : [];
-    return { ...ad, for_dab3: !!owner_id, line: whose === 'main' || whose === 'menna' ? whose : null, notes: notes.map((x) => ({ note: x.body, by: x.by, at: x.at, reviewed_by: x.reviews.map((r) => r.name) })), reviewed_by: names.map((x) => x.name), screenshots: shots.map((x) => x.kind), previous_ads: swaps.map(({ day, name, spend, post_url }) => ({ replaced_on: day, name, spend, post_url })), campaigns: await adCampaigns(q, id) };
+    return { ad_id: id, ...ad, for_dab3: !!owner_id, line: whose === 'main' || whose === 'menna' ? whose : null, notes: notes.map((x) => ({ note: x.body, by: x.by, at: x.at, reviewed_by: x.reviews.map((r) => r.name) })), reviewed_by: names.map((x) => x.name), screenshots: shots.map((x) => x.kind), previous_ads: swaps.map(({ day, name, spend, post_url }) => ({ replaced_on: day, name, spend, post_url })), campaigns: await adCampaigns(q, id) };
   },
   staff_report: (q, a) => q(`select m.name, m.role, m.active, count(v.id)::int as ads, coalesce(sum(v.transferred),0)::float8 as transferred, coalesce(sum(v.profit),0)::float8 as profit,
     coalesce(sum(v.over),0)::float8 as spent_over_net, count(v.id) filter (where v.status='waiting')::int as waiting_withdrawal
@@ -118,7 +121,7 @@ const reads: Record<string, (q: Q, a: Args) => Promise<unknown>> = {
   async search_campaigns(q, a) {
     const t = String(a.search ?? '').trim();
     return q(`select c.id as campaign_id, c.name, a.name as ad_account, c.running, c.spend::float8 as spend, c.results::float8 as results, c.result_type, coalesce(c.phone_fix, c.phone) as client_phone,
-      c.link as linked_to, v.number as ad_number from app.campaigns c join app.ad_accounts a on a.id = c.ad_account_id left join app.ads_v v on v.id = c.ad_id
+      c.link as linked_to, v.number as ad_number, v.id as ad_id from app.campaigns c join app.ad_accounts a on a.id = c.ad_account_id left join app.ads_v v on v.id = c.ad_id
       where ($1::text is null or strpos(lower(c.name), lower($1)) > 0 or strpos(coalesce(c.phone_fix, c.phone), $1) > 0) and ($2::boolean is null or c.running = $2) and (not $3::boolean or c.link is null)
       order by c.running desc, c.spend desc limit 60`, [t || null, typeof a.running === 'boolean' ? a.running : null, a.unlinked === true]);
   },
@@ -130,7 +133,7 @@ const reads: Record<string, (q: Q, a: Args) => Promise<unknown>> = {
   async my_private(q, a) {
     const m = monthOf(a), r = await privateEntries(q, m), sum = (k: string) => r.reduce((x, e) => x + (e[k] ?? 0), 0);
     return { month: m ?? 'all', net_total: sum('net'), transferred_total: sum('transferred'), left_from_all_months: await privateLeft(q),
-      ads: r.filter((e) => e.net != null).map((e) => (e.ad_id ? { ad_number: e.number, name: e.name, date: e.date, net: e.net, spent: e.spend, added_by: e.by } : { id: e.id, name: e.name, date: e.date, net: e.net })), transfers: r.filter((e) => e.net == null).map(({ id, name, date, transferred }) => ({ id, name, date, transferred })),
+      ads: r.filter((e) => e.net != null).map((e) => (e.ad_id ? { ad_id: e.ad_id, ad_number: e.number, name: e.name, date: e.date, net: e.net, spent: e.spend, added_by: e.by } : { id: e.id, name: e.name, date: e.date, net: e.net })), transfers: r.filter((e) => e.net == null).map(({ id, name, date, transferred }) => ({ id, name, date, transferred })),
       sheet_campaigns: (await privateCampaigns(q)).slice(0, 60).map(({ key, ...c }) => c),
       campaigns_on_company_accounts: await q(`select id as campaign_id, name, running, spend::float8 as spend from app.campaigns where link = 'private' order by running desc, spend desc limit 60`) };
   },
@@ -147,39 +150,40 @@ const accountId = async (q: Q, name: unknown) => {
 const writes: Record<string, (q: Q, a: Args, me: Who, dry: boolean) => Promise<Done>> = {
   async add_ad(q, a, me, dry) {
     const f = form({ ...a, id: undefined, campaign: undefined, for: a.for_dab3 === true ? 'dab3' : lineOf(a.line), start_date: a.start_date ?? cairoToday(), ad_account_id: await accountId(q, a.ad_account) });
-    const [same] = await q<{ number: number }>('select number from app.ads_v where client_phone = $1 and lower(trim(name)) = lower(trim($2)) and start_date::text = $3', [normalizePhone(a.client_phone), String(a.name ?? ''), f.get('start_date')]);
-    if (same) bad(`الإعلان ده متسجل قبل كده برقم ${same.number}.`);
+    const [same] = await q<{ number: number | null }>('select number from app.ads_v where client_phone = $1 and lower(trim(name)) = lower(trim($2)) and start_date::text = $3', [normalizePhone(a.client_phone), String(a.name ?? ''), f.get('start_date')]);
+    if (same) bad(`الإعلان ده متسجل قبل كده${same.number == null ? '' : ` برقم ${same.number}`}.`);
     const r = must(await writeAd(q, me, f, dry));
     const t = Number(f.get('transferred')), net = Number(f.get('net'));
-    return { text: `إعلان ${a.for_dab3 === true ? 'تبع ضبع ' : `على ${a.line === 'menna' ? 'رقم منة' : 'الرقم الأساسي'} `}جديد برقم ${a.activation}: ${a.name}، العميل ${normalizePhone(a.client_phone)} (${a.client_type === 'new' ? 'جديد' : 'قديم'})، ${a.for_dab3 === true ? `الصافي ${money(net)}، ومش داخل في حسابات الشركة` : `محول ${money(t)}، الصافي ${money(net)}، المكسب ${money(t - net)}`}، ${a.days} يوم من ${f.get('start_date')}، حساب ${a.ad_account}، اللينك ${a.post_url}`,
+    return { text: `إعلان ${a.for_dab3 === true ? 'تبع ضبع ' : `على ${a.line === 'menna' ? 'رقم منة' : 'الرقم الأساسي'} `}جديد${a.for_dab3 === true ? '' : ` برقم ${a.activation}`}: ${a.name}، العميل ${normalizePhone(a.client_phone)} (${a.client_type === 'new' ? 'جديد' : 'قديم'})، ${a.for_dab3 === true ? `الصافي ${money(net)}، ومش داخل في حسابات الشركة` : `محول ${money(t)}، الصافي ${money(net)}، المكسب ${money(t - net)}`}، ${a.days} يوم من ${f.get('start_date')}، حساب ${a.ad_account}، اللينك ${a.post_url}`,
       after: async (s) => { await claimNew(s, r.id!); await autolink(s); } };
   },
   async update_ad(q, a, me) {
-    const ad = await findAd(q, a.number), keys = Object.keys(AD).filter((k) => a[k] !== undefined && a[k] !== null);
+    const ad = await findAd(q, a), keys = Object.keys(AD).filter((k) => a[k] !== undefined && a[k] !== null);
     if (!keys.length) bad('قول إيه اللي هيتغير.');
     const next: Args = { activation: ad.number, name: ad.name, client_phone: ad.client_phone, client_type: ad.client_type, transferred: ad.transferred, net: ad.net, days: ad.days, start_date: ad.start_date, caption: ad.caption, ad_account: ad.account_name, for_dab3: !!ad.owner_id, line: ad.owner_id || ad.for === 'client' ? null : ad.for };
     const text = keys.map((k) => `${{ activation: 'رقم التفعيلة', name: 'الاسم', client_phone: 'رقم العميل', client_type: 'نوع العميل', transferred: 'المحول', net: 'الصافي', days: 'الأيام', start_date: 'البداية', ad_account: 'الحساب', caption: 'الكابشن', for_dab3: 'تبع ضبع', line: 'الرقم' }[k]} من ${next[k] ?? 'فاضي'} لـ ${a[k]}`).join('، ');
     for (const k of keys) next[k] = a[k];
+    if (next.for_dab3 === true && keys.includes('activation')) bad('إعلان تبع ضبع ملوش رقم تفعيلة.');
     must(await writeAd(q, me, form({ ...next, id: ad.id, for: next.for_dab3 === true ? 'dab3' : lineOf(next.line), stopped: ad.stopped_on ? 'on' : undefined, ad_account_id: keys.includes('ad_account') ? await accountId(q, a.ad_account) : ad.ad_account_id })));
-    return { text: `تعديل تفعيلة ${ad.number} (${ad.name}): ${text}`, after: autolink };
+    return { text: `تعديل ${called(ad)}: ${text}`, after: autolink };
   },
   async add_ad_link(q, a) {
-    const ad = await findAd(q, a.number);
+    const ad = await findAd(q, a);
     must(await writeLink(q, ad.id, String(a.url ?? '')));
-    return { text: `لينك جديد لتفعيلة ${ad.number} (${ad.name}): ${a.url}. القديم هيفضل في السجل` };
+    return { text: `لينك جديد على ${called(ad)}: ${a.url}. القديم هيفضل في السجل` };
   },
   async add_note(q, a) {
-    const ad = await findAd(q, a.number), note = String(a.note ?? '').trim();
+    const ad = await findAd(q, a), note = String(a.note ?? '').trim();
     must(await writeNote(q, ad.id, note));
-    return { text: `ملاحظة على تفعيلة ${ad.number} (${ad.name}): ${note}` };
+    return { text: `ملاحظة على ${called(ad)}: ${note}` };
   },
   async link_campaign(q, a, me) {
     const c = await campaign(q, a.campaign_id), t = String(a.target ?? '').trim();
     if (c.ours) bad('دي حملة على حساب إعلاناتنا، ومبتتربطش بحاجة تانية.');
     if (t === 'ours' && c.link === 'ours') bad('الحملة دي متعلّمة إعلاناتنا أصلًا.');
-    const ad = t === 'ours' || t === 'private' ? null : await findAd(q, t.replace(/^#/, ''));
+    const ad = t === 'ours' || t === 'private' ? null : await findAd(q, isId(t) ? { ad_id: t } : { number: t.replace(/^#/, '') });
     await moveCampaign(q, me, c.id, ad?.id ?? t);
-    return { text: `ربط حملة "${c.name}" بـ${ad ? `تفعيلة ${ad.number} (${ad.name})` : t === 'ours' ? 'إعلاناتنا، وصرفها هيتخصم من المكسب' : 'برايفت ضبع، وهتختفي من عند الشركة'}`, after: autolink };
+    return { text: `ربط حملة "${c.name}" بـ${ad ? called(ad) : t === 'ours' ? 'إعلاناتنا، وصرفها هيتخصم من المكسب' : 'برايفت ضبع، وهتختفي من عند الشركة'}`, after: autolink };
   },
   async fix_campaign_phone(q, a) {
     const c = await campaign(q, a.campaign_id), phone = normalizePhone(String(a.phone ?? '')) ?? bad('الرقم مش مظبوط. لازم يكون كامل، زي 01012345678.');

@@ -24,7 +24,7 @@ export default async function Page({ searchParams }: { searchParams: SP }) {
     extra: async (q: Q, month: string | null) => ({ month, sheet: await privateCampaigns(q), left: await privateLeft(q), ads: await adOptions(q), c: await q<{ id: string; name: string; spend: number }>(`select id, name, spend::float8 as spend from app.campaigns where link='private' and running order by spend desc`) }),
     side: (_: Entry[], x: { ads: { id: string; label: string }[]; c: { id: string; name: string; spend: number }[]; sheet: PrivateCampaign[] }) => <div className="stack"><Sheet rows={x.sheet} /><h2>حملاتي على حسابات الشركة</h2>{x.c.length ? x.c.map((c) => <div key={c.id} className="stack-s"><p className="row between"><span className="small">{c.name}</span><b>{money(c.spend)}</b></p><LinkSelect id={c.id} name={c.name} ads={x.ads} value="private" /></div>)
       : <p className="muted small">الحملة اللي تعلّم عليها برايفت في نتائج الصرف بتظهر هنا، وبتختفي من عند شريكك.</p>}</div> };
-  const tag = (e: Entry) => e.ad_id && <Link className="pill" href={`/app/ads/${e.ad_id}`}>تفعيلة {e.number} · {e.by}</Link>;
+  const tag = (e: Entry) => e.ad_id && <Link className="pill" href={`/app/ads/${e.ad_id}`}>{e.number != null && <>تفعيلة {e.number} · </>}{e.by}</Link>;
   const moved = (e: Entry) => e.net == null;
   return net
     ? <EntryPage {...base} add="ضيف إعلان" fields={() => [{ name: 'name', label: 'اسم الإعلان', required: true }, { name: 'net', label: 'الصافي', money: true, required: true }]}

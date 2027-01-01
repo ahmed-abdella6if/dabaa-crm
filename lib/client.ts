@@ -53,8 +53,8 @@ export async function clientBoard(q: Q, phone: string) {
     ${planned(`case when a.status = 'active' and c.running then a.swap_spent + c.budget * case c.budget_type when 'daily' then ${DAYS} else 1 end end`, 'a.spend')}
     where a.live and a.camps <= 1 order by a.start_date desc limit 30`, [phone]);
   // كذا حملة على نفس الإعلان (العميل حوّل مرة واحدة): كل حملة لوحدها
-  const each = await q<ClientAd>(`with ${ADS}
-    select c.name, a.number, null as caption, c.spend::float8 as spend, ${DATES},
+  const each = await q<ClientAd & { ad: string }>(`with ${ADS}
+    select a.id as ad, c.name, a.number, null as caption, c.spend::float8 as spend, ${DATES},
       case when a.status = 'active' then a.start_date + a.days else c.ends_on end::text as ends,
       case when p.planned is not null then least(100, round(c.spend / p.planned * 100))::int end as pct, p.planned,
       c.results::float8 as results, c.result_type, ${COST} as cost, c.reach::float8 as reach, c.impressions::float8 as impressions, ${at('c.updated_at')},
@@ -73,9 +73,9 @@ export async function clientBoard(q: Q, phone: string) {
     where ${LOOSE} and c.running order by c.spend desc limit 60`, [phone]);
   // إعلانات متسجلة من غير حملات، وحملات بنفس الرقم من غير إعلان: هما نفس الإعلانات، فمنكررهمش بكروت فاضية
   const empty = (a: { camps: number; spend: number | null }) => a.camps === 0 && a.spend == null;
-  const spare = loose.length + each.length - new Set(each.map((a) => a.number)).size;
+  const spare = loose.length + each.length - new Set(each.map((a) => a.ad)).size;
   const hide = spare > 0 && spare >= single.filter(empty).length;
-  const ads = [...single.filter((a) => !(hide && empty(a))).map(({ camps: _, ...a }) => a), ...each, ...loose].map(tidy);
+  const ads = [...single.filter((a) => !(hide && empty(a))).map(({ camps: _, ...a }) => a), ...each.map(({ ad: _, ...a }) => a), ...loose].map(tidy);
   const past = (await q<PastAd>(`with ${ADS} select * from (
       select 'ad' as kind, a.name, a.number, a.start_date::text as day,
         least(a.start_date + a.days, a.stopped_on, (a.completed_at at time zone 'Africa/Cairo')::date)::text as ends, a.spend, top.results, top.result_type, top.cost, false as "inner"

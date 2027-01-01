@@ -12,7 +12,7 @@ function Group({ title, hint, list, red }: { title: string; hint: string; list: 
     <div className="list">{list.map((a) => <Link key={a.id} href={`/app/ads/${a.id}`} className="stack-s" style={{ display: 'grid' }}>
       <div className="row between"><b>{a.name}</b><span className="num small"><b>{money(a.spend ?? 0)}</b> من {money(a.net)}</span></div>
       <div className={`bar ${red ? 'red' : ''}`}><i style={{ width: `${Math.min(100, ((a.spend ?? 0) / a.net) * 100)}%` }} /></div>
-      <div className="row between small muted"><bdi>{a.account} · {a.number}</bdi><span className={red || a.unpaid ? 'bad b' : 'b'}>{[a.spend != null && a.spend > a.net ? `زيادة ${money(a.spend - a.net)}` : a.spend != null ? `فاضل ${money(a.net - a.spend)}` : '',
+      <div className="row between small muted"><bdi>{[a.account, a.number].filter((x) => x != null).join(' · ')}</bdi><span className={red || a.unpaid ? 'bad b' : 'b'}>{[a.spend != null && a.spend > a.net ? `زيادة ${money(a.spend - a.net)}` : a.spend != null ? `فاضل ${money(a.net - a.spend)}` : '',
         a.hours_left != null && a.hours_left < 12 ? (a.hours_left < 1.5 ? 'يخلص خلال ساعة تقريبًا' : a.hours_left < 2.5 ? 'يخلص بعد ساعتين تقريبًا' : `يخلص بعد ${Math.round(a.hours_left)} ساعات تقريبًا`) : '', a.unpaid ? 'محولش' : ''].filter(Boolean).join(' · ')}</span></div></Link>)}</div></section>;
 }
 export default async function Page() {

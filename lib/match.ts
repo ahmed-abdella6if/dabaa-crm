@@ -2,7 +2,7 @@
 import { latinDigits, nameBase, normalize, phoneIn } from './text.ts';
 
 export type AdLite = {
-  id: string; number: number; name: string; caption: string | null; client_phone: string | null;
+  id: string; number: number | null; name: string; caption: string | null; client_phone: string | null;
   ad_account_id: string | null; done: boolean;
   /** آخر يوم للإعلان: وقف أو أيامه خلصت */
   ended?: string | null;

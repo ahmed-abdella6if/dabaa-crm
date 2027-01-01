@@ -208,7 +208,7 @@ export function AdCard({ ad, me, admins }: { ad: Ad; me: Me; admins: Admins }) {
     <article className="card ad">
       <div className="row between wrap"><span className="row wrap"><Status ad={ad} />{ad.swaps.length > 0 && <span className="pill">اتبدّل</span>}{ad.for !== 'client' && <span className={`pill ${ad.owner_id ? 'new' : ''}`}>{FOR[ad.for]}</span>}{ad.notes.length > 0 && <span className="pill waiting">ملاحظة</span>}</span><span className={`pill ${ad.client_type === 'new' ? 'new' : ''}`}>{ad.client_type === 'new' ? 'عميل جديد' : 'عميل قديم'}</span></div>
       <div><h3><Link href={`/app/ads/${ad.id}`}>{ad.name}</Link></h3>
-        <p className="muted small">تفعيلة {ad.number} · {dayLabel(ad.start_date)}{ad.account_name && <> · <bdi>{ad.account_name}</bdi></>} · {ad.created_by_name}</p></div>
+        <p className="muted small">{ad.number != null && <>تفعيلة {ad.number} · </>}{dayLabel(ad.start_date)}{ad.account_name && <> · <bdi>{ad.account_name}</bdi></>} · {ad.created_by_name}</p></div>
       <Shots ad={ad} editable={mine} />
       <Figs ad={ad} />
       <Results rows={ad.results} />
@@ -251,7 +251,7 @@ export function AdForm({ ad, accounts, today, pre, who, mine = true }: { ad?: Ad
       <label className="field"><span>الإعلان ده لمين؟</span><select className="input" name="for" value={whose && whose !== 'client' ? whose : ''} onChange={(e) => setWhose(e.target.value as AdFor)} required={!ad}>
         <option value="" disabled>اختار</option>{choices.map((k) => <option key={k} value={k}>{FOR[k]}</option>)}</select>
         {own && <small>اكتب الصافي بس. مش هيدخل في حسابات الشركة، ومش هيشوفه غير {whose === 'dab3' ? 'ضبع' : 'خالد'} واللي سجله.</small>}</label>
-      <label className="field"><span>رقم التفعيلة</span><input className="input" name="activation" inputMode="numeric" defaultValue={ad?.number} required maxLength={7} autoComplete="off" /><small>كل إعلان له رقم لوحده</small></label>
+      {!own && <label className="field"><span>رقم التفعيلة</span><input className="input" name="activation" inputMode="numeric" defaultValue={ad?.number ?? ''} required maxLength={7} autoComplete="off" /><small>كل إعلان له رقم لوحده</small></label>}
       <label className="field"><span>اسم الحملة</span><input className="input" name="name" defaultValue={ad?.name ?? pre?.name} required maxLength={200} /><small>زي ما هو على Ads Manager</small></label>
       <label className="field"><span>رقم تليفون العميل</span><input className="input ltr" name="client_phone" type="tel" inputMode="tel" placeholder="01" defaultValue={ad?.client_phone ?? pre?.phone ?? ''} required /><small>عشان يتابع إعلانه بيه</small></label>
       <label className="field"><span>كابشن الإعلان</span><textarea className="input" name="caption" defaultValue={ad?.caption ?? pre?.caption ?? ''} rows={3} /><small>انسخه من البوست زي ما هو. الموقع بيعرف بيه الحملة في الشيت.</small></label>

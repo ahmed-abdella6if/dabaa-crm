@@ -16,7 +16,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   if (!ad) notFound();
   const mine = admin || me.sees_all || ad.created_by === me.id;
   return <>
-    <div className="top"><div className="stack-s"><h1>{ad.name}</h1><p className="muted small">تفعيلة {ad.number} · {dayLabel(ad.start_date)} · {ad.created_by_name}{ad.for !== 'client' && ` · ${FOR[ad.for]}`}</p></div><Status ad={ad} /></div>
+    <div className="top"><div className="stack-s"><h1>{ad.name}</h1><p className="muted small">{ad.number != null && <>تفعيلة {ad.number} · </>}{dayLabel(ad.start_date)} · {ad.created_by_name}{ad.for !== 'client' && ` · ${FOR[ad.for]}`}</p></div><Status ad={ad} /></div>
     <div className="cols">
       {mine ? <AdForm mine={ad.created_by === me.id} who={!admin ? (ad.created_by === me.id ? 'staff' : 'other') : me.private_kind === 'net' ? 'dab3' : 'khaled'} key={`${ad.id}-${ad.swaps[0]?.id ?? ''}`} ad={ad} accounts={d.acc.filter((a) => (a.active && !a.ours) || a.id === ad.ad_account_id)} today={cairoToday()} /> : <div className="card stack">{ad.caption && <p>{ad.caption}</p>}<Figs ad={ad} /><Links ad={ad} editable={false} /></div>}
       <div className="stack" style={{ gap: 18 }}>

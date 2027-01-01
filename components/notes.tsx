@@ -13,7 +13,7 @@ export function NotesInbox({ notes }: { notes: PendingNote[] }) {
   return <section className="card" id="notes"><h2>ملاحظات {notes.length > 0 && <span className="pill red">{notes.length}</span>}</h2>
     {notes.length ? <div className="list">{notes.map((n) => <div key={n.id} className="row between wrap">
       <div className="grow stack-s" style={{ minWidth: 220 }}><p className="b" style={{ overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>{n.body}</p>
-        <p className="small muted"><Link href={`/app/ads/${n.ad_id}`} style={{ textDecoration: 'underline' }}>{n.ad_name} · تفعيلة {n.number}</Link> · {n.by} · {timeLabel(n.at)}{n.reviewed_by.length > 0 && ` · ${n.reviewed_by.join(' و')} راجعها`}</p></div>
+        <p className="small muted"><Link href={`/app/ads/${n.ad_id}`} style={{ textDecoration: 'underline' }}>{n.ad_name}{n.number != null && <> · تفعيلة {n.number}</>}</Link> · {n.by} · {timeLabel(n.at)}{n.reviewed_by.length > 0 && ` · ${n.reviewed_by.join(' و')} راجعها`}</p></div>
       <button className="btn s" disabled={busy} onClick={() => go(() => reviewNote(n.id))}><Check size={18} />راجعتها</button></div>)}</div>
       : <p className="muted">مفيش ملاحظات مستنياك.</p>}</section>;
 }

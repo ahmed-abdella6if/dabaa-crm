@@ -4,7 +4,8 @@ export type Shot = { id: string; kind: string };
 export type Swap = { id: string; day: string; name: string; caption: string | null; post_url: string | null; spend: number; stop_shot: string | null; act_shot: string | null };
 export type AdFor = 'client' | 'main' | 'menna' | 'dab3' | 'khaled';
 export type Ad = {
-  id: string; number: number; name: string; client_phone: string | null; caption: string | null; client_type: 'new' | 'old';
+  /** رقم التفعيلة. إعلان تبع ضبع أو خالد ملوش */
+  id: string; number: number | null; name: string; client_phone: string | null; caption: string | null; client_type: 'new' | 'old';
   transferred: number | null; net: number; spend: number | null; days: number; start_date: string; stopped_on: string | null;
   ad_account_id: string | null; account_name: string | null; created_by: string; created_by_name: string;
   status: 'active' | 'waiting' | 'done'; remaining: number; over: number; profit: number | null;
@@ -56,7 +57,7 @@ export async function listAds(q: Q, f: { month?: string | null; day?: string; st
   if (f.day) add('v.start_date = ?::date', f.day);
   if (f.status) add('v.status = ?', f.status);
   if (f.search) add(`(strpos(lower(v.name), lower(?)) > 0 or v.number::text = ltrim(?, '#') or strpos(v.client_phone, ?) > 0)`, f.search);
-  return q<Ad>(`${AD} ${w.length ? 'where ' + w.join(' and ') : ''} order by v.start_date desc, v.number desc limit 200`, p);
+  return q<Ad>(`${AD} ${w.length ? 'where ' + w.join(' and ') : ''} order by v.start_date desc, v.number desc nulls last, v.created_at desc limit 200`, p);
 }
 
 /** حملات الإعلان كل واحدة لوحدها، لأي حد مسموحله يشوف الإعلان */
@@ -126,7 +127,7 @@ export const entries = (q: Q, kind: 'ours' | 'obligations' | 'savings' | 'privat
     (select f.id from app.files f where f.private_entry_id=t.id order by created_at desc limit 1) as shot from app.private_entries t`,
 }[kind] + ` where ${inMonth('date')} order by date desc, created_at desc`, [month]);
 
-export type PendingNote = { id: string; body: string; at: string; by: string; ad_id: string; ad_name: string; number: number; reviewed_by: string[] };
+export type PendingNote = { id: string; body: string; at: string; by: string; ad_id: string; ad_name: string; number: number | null; reviewed_by: string[] };
 /** الملاحظات اللي الشريك ده لسه مراجعهاش بنفسه. اللي كتبها هو مش محتاج يراجعها */
 export const pendingNotes = (q: Q) => q<PendingNote>(`select n.id, n.body, to_char(n.at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as at, app.member_name(n.created_by) as by,
   v.id as ad_id, v.name as ad_name, v.number, coalesce((select json_agg(app.member_name(r.member_id)) from app.note_reviews r where r.note_id = n.id), '[]') as reviewed_by
@@ -137,14 +138,14 @@ export const pendingNotes = (q: Q) => q<PendingNote>(`select n.id, n.body, to_ch
 export async function privateEntries(q: Q, month: string | null): Promise<Entry[]> {
   const ads = await q<Entry>(`select id, name, start_date::text as date, net, null as transferred, null as spent, id as ad_id, number, true as auto, created_by_name as by, spend,
     (select f.id from app.files f where f.ad_id = v.id and f.kind = 'activation' order by created_at desc limit 1) as shot
-    from app.ads_v v where owner_id = app.me() and ${inMonth('start_date')} order by start_date desc, number desc`, [month]);
+    from app.ads_v v where owner_id = app.me() and ${inMonth('start_date')} order by start_date desc, created_at desc`, [month]);
   return [...(await entries(q, 'private', month)), ...ads].sort((a, b) => b.date.localeCompare(a.date));
 }
 /** الباقي على ضبع من كل الشهور: الصافي ناقص التحويلات */
 export const privateLeft = async (q: Q) => (await q<{ v: number }>(`select (coalesce((select sum(net) from app.ads_v where owner_id = app.me()), 0)
   + coalesce(sum(net), 0) - coalesce(sum(transferred), 0))::float8 as v from app.private_entries`))[0].v;
 
-export type SpendAd = { id: string; name: string; number: number; account: string | null; net: number; spend: number | null; unpaid: boolean; running: boolean; hours_left: number | null };
+export type SpendAd = { id: string; name: string; number: number | null; account: string | null; net: number; spend: number | null; unpaid: boolean; running: boolean; hours_left: number | null };
 export async function spendBoard(q: Q) {
   const ads = await q<SpendAd>(`select v.id, v.name, v.number, v.account_name as account, v.net, v.spend, v.transferred is null and v.owner_id is null as unpaid,
       coalesce(c.running, false) as running,
@@ -186,5 +187,5 @@ export const loosePhones = (q: Q) => q<Omit<Loose, 'spend'>>('select * from app.
 export const looseCampaign = async (q: Q, id: string) => (await q<{ id: string; name: string; phone: string | null; ad_account_id: string }>(
   'select id, name, coalesce(phone_fix, phone) as phone, ad_account_id from app.campaigns where id = $1 and link is null', [id]))[0];
 
-export const adOptions = (q: Q) => q<{ id: string; label: string }>(`select id, number || ' · ' || name as label from app.ads_v
-  order by status='done', number desc limit 300`);
+export const adOptions = (q: Q) => q<{ id: string; label: string }>(`select id, concat_ws(' · ', number, name) as label from app.ads_v
+  order by status='done', number desc nulls last, created_at desc limit 300`);
