@@ -1,7 +1,7 @@
 import { requireAdmin, run } from '@/lib/auth';
 import { entries, privateEntries, type Entry } from '@/lib/data';
 import type { Q } from '@/lib/db';
-import { cairoToday, dayLabel } from '@/lib/text';
+import { cairoToday, dayLabel, days } from '@/lib/text';
 import { Empty, Period, readMonth, type SP } from './bits';
 import { DeleteEntry, EntryButton, type Field } from './entries';
 
@@ -17,7 +17,7 @@ export async function EntryPage<X>({ kind, path, title, note, add, empty, fields
   const month = readMonth((await sp).m), today = cairoToday();
   const { rows, x } = await run(async (q) => ({ rows: kind === 'private' ? await privateEntries(q, month) : await entries(q, kind, month), x: (extra ? await extra(q, month) : undefined) as X }));
   const st = stats(rows, x);
-  const list = (rs: Entry[], t: string, fs: (e: Entry) => Field[], ln: (e: Entry) => React.ReactNode, none: string) => rs.length ? <div className="list">{rs.map((e) => <div key={e.id} className="row"><div className="grow"><p className="b" style={{ overflowWrap: 'anywhere' }}>{e.name}</p><span className="small muted">{dayLabel(e.date)}{e.ends_on && <> · {e.ends_on < today ? 'انتهى' : 'ينتهي'} {dayLabel(e.ends_on)}</>}</span></div>{ln(e)}
+  const list = (rs: Entry[], t: string, fs: (e: Entry) => Field[], ln: (e: Entry) => React.ReactNode, none: string) => rs.length ? <div className="list">{rs.map((e) => <div key={e.id} className="row"><div className="grow"><p className="b" style={{ overflowWrap: 'anywhere' }}>{e.name}</p><span className="small muted">{dayLabel(e.date)}{e.ends_on && <> · {days(e.days)} · {e.ends_on <= today ? 'انتهى' : 'ينتهي'} {dayLabel(e.ends_on)}</>}{e.campaign_name && <><br />الحملة: <bdi>{e.campaign_name}</bdi></>}</span></div>{ln(e)}
     {!e.auto && <><EntryButton kind={kind} title={t} fields={fs(e)} today={today} shot={shot} value={e} /><DeleteEntry kind={kind} id={e.id} name={e.name} /></>}</div>)}</div> : <Empty>{none}</Empty>;
   const main = <section className="card">{second && <h2>{second.main}</h2>}{list(second ? rows.filter((e) => !second.is(e)) : rows, add, fields, line, empty)}</section>;
   return <>

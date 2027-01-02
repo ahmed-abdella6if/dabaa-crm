@@ -7,14 +7,14 @@ import { autolink, claimNew } from '../lib/ingest.ts';
 import { claimOld, swapAd, undoSwap } from '../lib/swap.ts';
 import { checkPassword, hashPassword } from '../lib/crypto.ts';
 import { invited, inviteAdmin, usePasswordLink } from '../lib/invite.ts';
-import { cairoToday, requestText } from '../lib/text.ts';
+import { cairoToday, normalize, requestText } from '../lib/text.ts';
 import { clientBoard } from '../lib/client.ts';
 import { ingestPrivate, privateCampaigns } from '../lib/private-sheet.ts';
 import { callTool, claudeOwner, TOOLS, type Ctx } from '../lib/claude.ts';
-import { addOursAccount, oursAccounts, oursCampaigns } from '../lib/ours.ts';
+import { addOursAccount, oursAccounts, oursCampaigns, rebookOurs } from '../lib/ours.ts';
 import { matchCampaign } from '../lib/match.ts';
 import { writeAd, writeEntry, writeNote } from '../lib/ops.ts';
-import { adCampaigns, byAccount, counts, daily, dayAds, openCampaigns, pendingNotes, privateEntries, privateLeft, spendBoard, summary, listAds, sheetAccounts, watchAds } from '../lib/data.ts';
+import { adCampaigns, byAccount, counts, daily, dayAds, entries, openCampaigns, pendingNotes, privateEntries, privateLeft, spendBoard, summary, listAds, sheetAccounts, watchAds } from '../lib/data.ts';
 
 let db: Backend, dab3: string, khaled: string, mona: string, mido: string, acc: string;
 const as = <T>(id: string, fn: (q: Q) => Promise<T>) => asMember(id, fn, db);
@@ -488,14 +488,14 @@ test('أربع إعلانات اتسجلوا واحد ورا التاني: كل 
 });
 
 test('شيت البرايفت: صاحبه بس، ومبيلمسش الشركة، وشيت الشركة مبيدخلش فيه', async () => {
-  const H = 'Campaign name,Campaign delivery,Amount spent (EGP),Results\n', up = (who: string, rows: string[]) => as(who, (q) => ingestPrivate(q, parseCsv(H + rows.join('\n'))));
+  const H = 'Campaign name,Campaign delivery,Amount spent (EGP),Results\n', up = (who: string, rows: string[]) => as(who, (q) => ingestPrivate(q, parseCsv(H + rows.join('\n')), 'a'));
   const count = async () => (await sys((q) => q<{ n: number }>('select count(*)::int as n from app.campaigns')))[0].n, before = await count();
   await up(dab3, ['سر ضبع 01055555601,active,100,1', 'تاني,active,50,1']);
   await up(khaled, ['سر خالد,active,70,1']);
   assert.deepEqual((await as(dab3, privateCampaigns)).map((c) => c.spend), [100, 50]);
   assert.deepEqual((await as(khaled, privateCampaigns)).map((c) => c.name), ['سر خالد']);
   assert.equal((await as(mona, privateCampaigns)).length, 0);
-  await denied(as(mona, (q) => ingestPrivate(q, parseCsv(H + 'x,active,1,1'))));
+  await denied(as(mona, (q) => ingestPrivate(q, parseCsv(H + 'x,active,1,1'), 'a')));
   await denied(as(khaled, (q) => q(`insert into app.private_campaigns (owner_id, key, name, running, spend) values ($1,'k','k',true,1)`, [dab3])));
   assert.equal(await count(), before);
   assert.ok(!JSON.stringify(await board('01055555601')).includes('سر'));
@@ -602,7 +602,7 @@ test('كلود: لينك ضبع بس اللي يشتغل', async () => {
 
 test('كلود: يشوف الشركة وبرايفت ضبع، وعمره ما يشوف برايفت خالد', async () => {
   await as(khaled, (q) => q(`insert into app.private_entries (name, transferred, spent) values ('سر_خالد_1', 7000, 100)`));
-  await as(khaled, (q) => ingestPrivate(q, parseCsv('Campaign name,Campaign delivery,Amount spent (EGP)\nسر_خالد_2,active,10')));
+  await as(khaled, (q) => ingestPrivate(q, parseCsv('Campaign name,Campaign delivery,Amount spent (EGP)\nسر_خالد_2,active,10'), 'a'));
   const kc = await account('حساب خالد كلود');
   await sys((q) => ingest(q, parseCsv('Campaign name,Campaign delivery,Amount spent (EGP)\nسر_خالد_3 01077000111,active,10\nعادية كلود,active,5'), kc, 'site', null));
   const [c3] = await sys((q) => q<any>(`select id from app.campaigns where name like 'سر_خالد_3%'`));
@@ -673,7 +673,7 @@ test('كلود: يربط الحملات ويرفع الشيت', async () => {
   await tool('link_campaign', { campaign_id: c.campaign_id, target: String(ad1.number), confirmed: true });
   assert.equal((await ad(ad1.id)).spend, 40);
   assert.ok(id);
-  assert.match(await tool('upload_private_report', { csv: 'Campaign name,Campaign delivery,Amount spent (EGP)\nبرايفت كلود ضبع,active,77' }), /1 حملة/);
+  assert.match(await tool('upload_private_report', { ad_account: 'حساب ضبع', csv: 'Campaign name,Campaign delivery,Amount spent (EGP)\nبرايفت كلود ضبع,active,77' }), /1 حملة/);
   assert.ok((await tool('my_private')).sheet_campaigns.some((x: any) => x.spend === 77));
   assert.ok(!(await as(khaled, privateCampaigns)).some((x) => x.spend === 77));
 });
@@ -978,23 +978,70 @@ test('المشاهد: الشغال ونتايجه بس، من غير فلوس و
   assert.equal((await as(v, watchAds)).length, 0);
 });
 
-test('برايفت ضبع: تاريخ انتهاء للإعلان، مش لازم، ومينفعش قبل البداية', async () => {
+test('برايفت ضبع: الصافي وعدد الأيام مش لازم، والإعلان المستمر ميتحسبش تحويل', async () => {
   const me = { id: dab3, role: 'admin' as const, private_kind: 'net' as const };
-  const save = (o: Record<string, string>) => { const f = new FormData(); for (const [k, v] of Object.entries({ kind: 'private', name: 'له_نهاية', date: '2024-02-01', net: '300', ...o })) f.set(k, v); return as(dab3, (q) => writeEntry(q, me, f)); };
+  const save = (o: Record<string, string>) => { const f = new FormData(); for (const [k, v] of Object.entries({ kind: 'private', name: 'له_نهاية', date: '2024-02-26', ...o })) f.set(k, v); return as(dab3, (q) => writeEntry(q, me, f)); };
   const get = async (id: string) => (await as(dab3, (q) => privateEntries(q, '2024-02'))).find((e) => e.id === id)!;
-  const id = (await save({ ends_on: '2024-02-10' })).id!;
-  assert.equal((await get(id)).ends_on, '2024-02-10');
-  assert.match((await save({ ends_on: '2024-01-31' })).error!, /بعد تاريخ البداية/);
-  assert.match((await save({ ends_on: 'بكرة' })).error!, /مش مظبوط/);
-  await save({ id, net: '350' }); // متبعتش: يفضل
-  assert.deepEqual([(await get(id)).ends_on, (await get(id)).net], ['2024-02-10', 350]);
+  const left = await as(dab3, privateLeft);
+  const id = (await save({ net: '300', days: '5' })).id!;
+  assert.deepEqual([(await get(id)).ends_on, (await get(id)).days], ['2024-03-02', 5]);
+  for (const days of ['0', '1.5', 'كتير', '400']) assert.match((await save({ days })).error!, /من 1 لـ 365/);
+  await save({ id, net: '350', days: '5', date: '2024-02-27' });
+  assert.equal((await get(id)).ends_on, '2024-03-03');
+  await assert.rejects(save({ net: '0' }), /الصافي/);
+  // مستمر: من غير صافي ولا أيام
+  const on = (await save({ net: '', days: '' })).id!;
+  assert.deepEqual((({ net, days, transferred }) => [net, days, transferred])(await get(on)), [null, null, null]);
+  assert.equal(await as(dab3, privateLeft), left + 350);
+  await tool('save_entry', { kind: 'private', id: on, name: 'لسه مستمر', confirmed: true });
+  assert.deepEqual([(await get(on)).name, (await get(on)).net], ['لسه مستمر', null]);
   await tool('save_entry', { kind: 'private', id, amount: 400, confirmed: true });
-  assert.equal((await get(id)).ends_on, '2024-02-10');
-  await tool('save_entry', { kind: 'private', id, end_date: '2024-02-12', confirmed: true });
-  assert.equal((await tool('my_private', { month: '2024-02' })).ads.find((e: any) => e.id === id).end_date, '2024-02-12');
-  await assert.rejects(tool('save_entry', { kind: 'savings', name: 'x', amount: 1, end_date: '2024-02-12', confirmed: true }), /البرايفت بس/);
-  await save({ id, ends_on: '' }); // اتفضّت: تتشال
-  assert.equal((await get(id)).ends_on, null);
-  assert.ok((await save({})).id);
-  assert.ok((await save({ transferred: '50' })).id);
+  assert.deepEqual([(await get(id)).net, (await get(id)).days], [400, 5]);
+  const r = await tool('my_private', { month: '2024-02' });
+  assert.ok(r.ads.some((e: any) => e.id === on) && !r.transfers.some((e: any) => e.id === on));
+  await assert.rejects(tool('save_entry', { kind: 'savings', name: 'x', amount: 1, days: 3, confirmed: true }), /البرايفت بس/);
+  await save({ transferred: '50' });
+  assert.equal(await as(dab3, privateLeft), left + 350);
+});
+
+test('شيت البرايفت: كل حساب لوحده، والقديم من غير حساب ياخد حسابه', async () => {
+  const up = (acc: string, rows: string[]) => as(khaled, (q) => ingestPrivate(q, parseCsv('Campaign name,Campaign delivery,Amount spent (EGP)\n' + rows.join('\n')), acc));
+  const see = async () => (await as(khaled, privateCampaigns)).map((c) => [c.account, c.name, c.spend, c.running]).sort();
+  await as(khaled, (q) => q('delete from app.private_campaigns'));
+  await as(khaled, (q) => q("insert into app.private_campaigns (key, name, running, spend) values ($1,'حساب_أ_1',true,10)", [normalize('حساب_أ_1')]));
+  await assert.rejects(up(' ', ['حساب_أ_1,active,20']), /اختار الحساب/);
+  await up('Acc A', ['حساب_أ_1,active,20']);
+  await up('Acc B', ['حساب_ب_1,active,5']);
+  assert.deepEqual(await see(), [['Acc A', 'حساب_أ_1', 20, true], ['Acc B', 'حساب_ب_1', 5, true]]); // رفع ب موقفش حملات أ
+  await up('acc a ', ['حساب_أ_2,active,7']);
+  assert.deepEqual(await see(), [['Acc A', 'حساب_أ_1', 20, false], ['Acc A', 'حساب_أ_2', 7, true], ['Acc B', 'حساب_ب_1', 5, true]]);
+  // نفس الشيت اترفع على حساب شركة بعدها: صاحبه لسه يقدر يحدّثه
+  await sys((q) => ingest(q, parseCsv('Campaign name,Campaign delivery,Amount spent (EGP)\nحساب_ب_1,active,5'), acc, 'site', null));
+  await up('Acc B', ['حساب_ب_1,active,6']);
+  await as(khaled, (q) => q('delete from app.private_campaigns'));
+});
+
+test('إعلاناتنا: كود فوري هو اللي بيتخصم، وصرف الشيت لنفس الحملة ميتخصمش تاني', async () => {
+  const me = { id: dab3, role: 'admin' as const, private_kind: 'net' as const };
+  const save = async (o: Record<string, string>) => { const f = new FormData(); for (const [k, v] of Object.entries({ kind: 'ours', name: 'إعلان فوري', date: cairoToday(), ...o })) f.set(k, v); const s = await as(dab3, (q) => writeEntry(q, me, f)); if (s.id) await sys(rebookOurs); return s; };
+  const ours = async () => (await as(dab3, (q) => summary(q, null))).ours, o0 = await ours();
+  await sys((q) => addOursAccount(q, 'حساب فوري'));
+  const [{ id: a }] = await sys((q) => q<any>("select id from app.ad_accounts where name = 'حساب فوري'"));
+  const push = (x: number, y: number) => sys((q) => ingest(q, parseCsv(`Campaign name,Campaign delivery,Amount spent (EGP)\nFawry Camp,active,${x}\nغير مكودة,active,${y}`), a, 'site', null));
+  await push(0, 0); await push(100, 40);
+  assert.equal(await ours(), o0 + 140);
+  assert.match((await save({})).error!, /اسم الحملة/);
+  const id = (await save({ campaign_name: 'fawry  camp' })).id!;
+  assert.equal(await ours(), o0 + 140); // لسه مفيش كود: صرف الشيت هو اللي محسوب
+  await assert.rejects(save({ id, amount: '' }), /كود فوري/);
+  await save({ id, amount: '500' });
+  assert.equal(await ours(), o0 + 540);
+  await push(300, 60);
+  assert.equal(await ours(), o0 + 560);
+  const row = (await as(dab3, (q) => entries(q, 'ours', null))).find((e) => e.id === id)!;
+  assert.deepEqual([row.amount, row.campaign_name, row.sheet_spend], [500, 'fawry  camp', 300]);
+  await save({ id, name: 'اتغير', campaign_name: 'fawry camp' }); // تعديل الاسم مبيلمسش الكود
+  assert.equal(await ours(), o0 + 560);
+  await as(dab3, (q) => q('delete from app.our_ads where id = $1', [id])); await sys(rebookOurs);
+  assert.equal(await ours(), o0 + 360); // الكود اتمسح: صرف الشيت رجع
 });

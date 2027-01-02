@@ -8,12 +8,17 @@ export function SheetUpload({ accounts, action = uploadSheet, label = 'ارفع 
   const [s, act, busy] = useActionState(action, {});
   const [acc, setAcc] = useState(accounts.length === 1 ? accounts[0].id : '');
   const form = useRef<HTMLFormElement>(null);
+  const [, go] = useTransition();
   return (
-    <form ref={form} action={act} className="stack">
+    <form ref={form} onSubmit={(e) => e.preventDefault()} className="stack">
       <label className="field"><span>الحساب الإعلاني</span><select className="input" name="ad_account_id" value={acc} onChange={(e) => setAcc(e.target.value)}>
         <option value="" disabled>اختار الحساب</option>{accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
       <label className="btn p" style={{ position: 'relative', opacity: !acc || busy ? 0.6 : 1 }}><Upload size={20} />{busy ? 'بيتقري…' : label}
-        <input type="file" name="file" accept=".csv,.xlsx" disabled={!acc || busy} onChange={(e) => e.target.files?.length && form.current?.requestSubmit()} style={{ position: 'absolute', inset: 0, opacity: 0, fontSize: 0, cursor: 'pointer' }} aria-label={label} /></label>
+        <input type="file" name="file" accept=".csv,.xlsx" disabled={!acc || busy} onChange={(e) => {
+          if (!e.target.files?.length) return;
+          const f = new FormData(form.current!); e.target.value = '';
+          go(() => act(f)); // مش من action الفورم: كانت بترجّع خانة الحساب فاضية وهو لسه محفوظ
+        }} style={{ position: 'absolute', inset: 0, opacity: 0, fontSize: 0, cursor: 'pointer' }} aria-label={label} /></label>
       {s.error && <p className="alert e" role="alert">{s.error}</p>}{s.ok && <p className="alert k" role="status">{s.ok}</p>}
     </form>
   );

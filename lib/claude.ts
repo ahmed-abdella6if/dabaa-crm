@@ -4,7 +4,7 @@ import { adCampaigns, accounts, byAccount, counts, daily, entries, listAds, pend
 import type { Q } from './db.ts';
 import { autolink, claimNew, ingest } from './ingest.ts';
 import { isId, moveCampaign, type State, type Who, writeAd, writeEntry, writeLink, writeNote } from './ops.ts';
-import { oursCampaigns } from './ours.ts';
+import { oursCampaigns, rebookOurs } from './ours.ts';
 import { ingestPrivate, privateCampaigns } from './private-sheet.ts';
 import { parseCsv, SheetError } from './sheet.ts';
 import { cairoToday, dayLabel, money, normalizePhone } from './text.ts';
@@ -52,7 +52,7 @@ export const TOOLS = [
   write('upload_ads_report', 'يحدّث أرقام الحملات من ملف Ads Manager (تبويب Campaigns، والمدة Maximum). ابعت محتوى الملف كله CSV زي ما هو، بكل الحملات ومن غير تعديل في الأسماء أو الأرقام. ' +
     'لو الملف xlsx حوّله CSV. الأعمدة المطلوبة: Campaign name و Amount spent. ومعاهم لو موجودين: Campaign delivery, Results, Result indicator, Reach, Impressions, Reporting ends, Campaign ID, Campaign budget, Campaign budget type, Ad set budget, Ad set budget type, Starts, Ends. أي عمود تاني ممكن يتشال.',
   { ad_account: s('اسم الحساب الإعلاني زي ما بيرجع من list_ad_accounts'), csv: s('محتوى الملف CSV، أول سطر فيه أسماء الأعمدة') }, ['ad_account', 'csv'], false),
-  write('upload_private_report', 'زي upload_ads_report، بس لشيت حملات ضبع البرايفت. مبيدخلش في حسابات الشركة. متستخدمهاش إلا لو قال إن الشيت برايفت.', { csv: s('محتوى الملف CSV') }, ['csv'], false),
+  write('upload_private_report', 'زي upload_ads_report، بس لشيت حملات ضبع البرايفت. مبيدخلش في حسابات الشركة. متستخدمهاش إلا لو قال إن الشيت برايفت.', { ad_account: s('اسم الحساب الإعلاني. اسأل ضبع عليه'), csv: s('محتوى الملف CSV') }, ['ad_account', 'csv'], false),
   write('add_ad', 'يسجل إعلان عميل جديد.', { ...AD, post_url: s('لينك البوست') }, ['name', 'client_phone', 'client_type', 'net', 'days', 'ad_account', 'post_url']),
   write('update_ad', 'يعدّل بيانات إعلان. ابعت اللي هيتغير بس. اللينك من add_ad_link.', { number: n('رقم التفعيلة الحالي. لتغييره ابعت الجديد في activation'), ad_id, ...AD }, []),
   write('add_ad_link', 'لينك بوست جديد للإعلان. القديم بيفضل في السجل.', { number: n('رقم التفعيلة'), ad_id, url: s('اللينك') }, ['url']),
@@ -60,7 +60,7 @@ export const TOOLS = [
   write('link_campaign', 'يربط حملة من ميتا بإعلان عميل، أو يعلّمها إعلاناتنا أو برايفت.', { campaign_id: s('من search_campaigns'), target: s('رقم التفعيلة، أو ad_id، أو ours، أو private') }, ['campaign_id', 'target']),
   write('fix_campaign_phone', 'يصلّح رقم العميل على حملة مش مربوطة، فتتربط بإعلانه لوحدها.', { campaign_id: s('من search_campaigns'), phone: s('الرقم الصح') }, ['campaign_id', 'phone']),
   write('save_entry', 'يسجل أو يعدّل سطر: التزام، تحويش، صرف على إعلاناتنا، أو برايفت ضبع. للتعديل ابعت id واللي هيتغير بس.', {
-    kind: { type: 'string', enum: ['obligations', 'savings', 'ours', 'private'] }, id: s('للتعديل بس'), name: s('الاسم. في التحويش اسم الشخص'), amount: n('المبلغ. في البرايفت: الصافي أو مبلغ التحويل'), date: s('YYYY-MM-DD. من غيره النهارده'), end_date: s('YYYY-MM-DD. تاريخ انتهاء إعلان البرايفت. مش لازم'),
+    kind: { type: 'string', enum: ['obligations', 'savings', 'ours', 'private'] }, id: s('للتعديل بس'), name: s('الاسم. في التحويش اسم الشخص'), amount: n('المبلغ. في البرايفت: الصافي (مش لازم للإعلان المستمر) أو مبلغ التحويل. في ours: كود فوري اللي اتدفع، ومش لازم وقت التسجيل'), date: s('YYYY-MM-DD. من غيره النهارده'), days: n('عدد أيام إعلان البرايفت. من غيره = إعلان مستمر'), campaign_name: s('اسم الحملة على Ads Manager. لازم مع إعلان جديد في ours'),
     category: { type: 'string', enum: ['salary', 'rent', 'bills', 'other'], description: 'للالتزامات بس' }, private_type: { type: 'string', enum: ['ad', 'transfer'], description: 'للبرايفت الجديد: إعلان بصافي، ولا تحويل' } }, ['kind']),
 ];
 
@@ -133,7 +133,7 @@ const reads: Record<string, (q: Q, a: Args) => Promise<unknown>> = {
   async my_private(q, a) {
     const m = monthOf(a), r = await privateEntries(q, m), sum = (k: string) => r.reduce((x, e) => x + (e[k] ?? 0), 0);
     return { month: m ?? 'all', net_total: sum('net'), transferred_total: sum('transferred'), left_from_all_months: await privateLeft(q),
-      ads: r.filter((e) => e.net != null).map((e) => (e.ad_id ? { ad_id: e.ad_id, ad_number: e.number, name: e.name, date: e.date, net: e.net, spent: e.spend, added_by: e.by } : { id: e.id, name: e.name, date: e.date, end_date: e.ends_on, net: e.net })), transfers: r.filter((e) => e.net == null).map(({ id, name, date, transferred }) => ({ id, name, date, transferred })),
+      ads: r.filter((e) => e.transferred == null).map((e) => (e.ad_id ? { ad_id: e.ad_id, ad_number: e.number, name: e.name, date: e.date, net: e.net, spent: e.spend, added_by: e.by } : { id: e.id, name: e.name, date: e.date, days: e.days, end_date: e.ends_on, net: e.net })), transfers: r.filter((e) => e.transferred != null).map(({ id, name, date, transferred }) => ({ id, name, date, transferred })),
       sheet_campaigns: (await privateCampaigns(q)).slice(0, 60).map(({ key, ...c }) => c),
       campaigns_on_company_accounts: await q(`select id as campaign_id, name, running, spend::float8 as spend from app.campaigns where link = 'private' order by running desc, spend desc limit 60`) };
   },
@@ -197,11 +197,11 @@ const writes: Record<string, (q: Q, a: Args, me: Who, dry: boolean) => Promise<D
     const old = id ? (isId(id) && (await entries(q, a.kind, null)).find((e) => e.id === id)) || bad('السطر ده مش موجود.') : null;
     if (old?.auto || old?.linked) bad('السطر ده بيتحدث من الشيت لوحده.');
     if (!old && a.kind === 'private' && !['ad', 'transfer'].includes(a.private_type)) bad('حدد البرايفت ده إعلان ولا تحويل.');
-    const transfer = a.kind === 'private' && (old ? old.net == null : a.private_type === 'transfer'), money_key = a.kind !== 'private' ? 'amount' : transfer ? 'transferred' : 'net';
-    const v = { name: a.name ?? old?.name, date: a.date ?? old?.date ?? cairoToday(), amount: a.amount ?? old?.[money_key], ends: a.end_date ?? old?.ends_on };
-    if (a.end_date && (a.kind !== 'private' || transfer)) bad('تاريخ الانتهاء لإعلان البرايفت بس.');
-    must(await writeEntry(q, me, form({ kind: a.kind, id, name: v.name, date: v.date, [money_key]: v.amount ?? '', ends_on: v.ends, category: a.category ?? old?.category })));
-    return { text: `${old ? `تعديل ${label} (كان ${old.name}، ${money(old[money_key])}، ${dayLabel(old.date)})` : `${label}${transfer ? ' (تحويل)' : ''} جديد`}: ${v.name ?? 'تحويل'}، ${money(Number(v.amount))} ج، يوم ${v.date}${v.ends ? `، وينتهي ${v.ends}` : ''}` };
+    const transfer = a.kind === 'private' && (old ? old.transferred != null : a.private_type === 'transfer'), money_key = a.kind !== 'private' ? 'amount' : transfer ? 'transferred' : 'net';
+    const v = { name: a.name ?? old?.name, date: a.date ?? old?.date ?? cairoToday(), amount: a.amount ?? old?.[money_key], days: a.days ?? old?.days };
+    if (a.days != null && (a.kind !== 'private' || transfer)) bad('عدد الأيام لإعلان البرايفت بس.');
+    must(await writeEntry(q, me, form({ kind: a.kind, id, name: v.name, date: v.date, [money_key]: v.amount ?? (a.kind === 'ours' ? null : ''), days: v.days, campaign_name: a.campaign_name, category: a.category ?? old?.category })));
+    return { text: `${old ? `تعديل ${label} (كان ${old.name}، ${money(old[money_key])}، ${dayLabel(old.date)})` : `${label}${transfer ? ' (تحويل)' : ''} جديد`}: ${v.name ?? 'تحويل'}، ${v.amount == null ? 'من غير مبلغ' : `${money(Number(v.amount))} ج`}، يوم ${v.date}${v.days ? `، لمدة ${v.days} يوم` : ''}${a.campaign_name ? `، حملة ${a.campaign_name}` : ''}`, after: a.kind === 'ours' ? rebookOurs : undefined };
   },
 };
 
@@ -233,7 +233,7 @@ export async function callTool(name: string, args: unknown, ctx: Ctx): Promise<s
 
 async function upload(name: string, a: Args, c: Ctx) {
   const sheet = parseCsv(String(a.csv ?? ''));
-  if (name === 'upload_private_report') return `تم تحديث شيت البرايفت: ${await c.me((q) => ingestPrivate(q, sheet))} حملة.`;
+  if (name === 'upload_private_report') return `تم تحديث شيت البرايفت: ${await c.me((q) => ingestPrivate(q, sheet, String(a.ad_account ?? '')))} حملة.`;
   const list = (await c.me(accounts)).filter((x) => x.active), want = String(a.ad_account ?? '').trim().toLowerCase();
   const acc = list.find((x) => x.name.trim().toLowerCase() === want) ?? bad(`الحساب الإعلاني ده مش متسجل. المتاح: ${list.map((x) => x.name).join('، ')}`);
   const r = await c.sys((q) => ingest(q, sheet, acc.id, 'claude', c.who.id));

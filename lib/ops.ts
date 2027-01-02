@@ -1,7 +1,7 @@
 // التعديلات نفسها، سواء جاية من الموقع أو من كلود. كلها بصلاحية اللي بيعدّل
 import type { Q } from './db.ts';
 import { SheetError } from './sheet.ts';
-import { normalizePhone, parseAmount } from './text.ts';
+import { normalize, normalizePhone, parseAmount } from './text.ts';
 
 export type Who = { id: string; role: 'admin' | 'staff'; private_kind: 'net' | 'balance' };
 export type State = { error?: string; ok?: string; id?: string };
@@ -122,10 +122,12 @@ export async function writeEntry(q: Q, me: Who, f: FormData): Promise<State> {
   const name = str(f, 'name').slice(0, 200) || (moved ? 'تحويل' : '');
   if (!name) return { error: 'اكتب الاسم.' };
   if (!isDate(date)) return { error: 'اختار التاريخ.' };
-  // تاريخ انتهاء إعلان ضبع. لو متبعتش يفضل زي ما هو
-  const ends = str(f, 'ends_on');
-  if (ends && !isDate(ends)) return { error: 'تاريخ الانتهاء مش مظبوط.' };
-  if (ends && ends < date) return { error: 'تاريخ الانتهاء لازم يكون بعد تاريخ البداية.' };
+  // عدد أيام إعلان ضبع، وبيتحفظ كتاريخ انتهاء. فاضي = إعلان مستمر. لو متبعتش يفضل زي ما هو
+  const daysRaw = str(f, 'days'), days = parseAmount(daysRaw);
+  if (daysRaw && (days == null || !Number.isInteger(days) || days < 1 || days > 365)) return { error: 'عدد الأيام لازم يكون من 1 لـ 365.' };
+  const ends = days && new Date(Date.parse(date) + days * 86_400_000).toISOString().slice(0, 10);
+  const camp = str(f, 'campaign_name').slice(0, 300);
+  if (kind === 'ours' && !camp && (!id || f.has('campaign_name'))) return { error: 'اكتب اسم الحملة.' };
   const save = async (q: Q, table: string, cols: Record<string, unknown>) => {
     const k = Object.keys(cols), v = Object.values(cols);
     const r = id
@@ -134,7 +136,8 @@ export async function writeEntry(q: Q, me: Who, f: FormData): Promise<State> {
     return r[0]?.id;
   };
   const newId = await (() => {
-    if (kind === 'ours') return save(q, 'our_ads', { name, date, spend: need(parseAmount(str(f, 'amount')), 'صرف كام') });
+    if (kind === 'ours') return save(q, 'our_ads', { name, date, ...(camp && { campaign_name: camp, campaign_key: normalize(camp) || camp }),
+      ...(f.has('amount') && { spend: need(parseAmount(str(f, 'amount')), 'دفعنا كود فوري بكام') }) });
     if (kind === 'savings') return save(q, 'savings', { person: name, date, amount: need(parseAmount(str(f, 'amount')), 'المبلغ') });
     if (kind === 'obligations') {
       const category = ['salary', 'rent', 'bills', 'other'].includes(str(f, 'category')) ? str(f, 'category') : 'other';
@@ -142,7 +145,7 @@ export async function writeEntry(q: Q, me: Who, f: FormData): Promise<State> {
     }
     if (kind === 'private') return save(q, 'private_entries', moved
       ? { name, date, net: null, transferred: need(parseAmount(str(f, 'transferred')), 'حوّلت كام') }
-      : me.private_kind === 'net' ? { name, date, net: need(parseAmount(str(f, 'net')), 'الصافي'), ...(f.has('ends_on') && { ends_on: ends || null }) }
+      : me.private_kind === 'net' ? { name, date, net: str(f, 'net') ? need(parseAmount(str(f, 'net')), 'الصافي رقم أكبر من صفر، أو سيبه فاضي') : null, ...(f.has('days') && { ends_on: ends || null }) }
       : { name, date, transferred: opt(f, 'transferred', 'حول كام'), spent: opt(f, 'spent', 'صرف كام') });
     throw new SheetError('نوع مش معروف.');
   })();

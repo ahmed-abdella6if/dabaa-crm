@@ -31,15 +31,28 @@ export async function checkSide(q: Q, sheet: Sheet, ours: boolean) {
   if (n * 2 > sheet.rows.length) throw new SheetError(ours ? 'ده شكله شيت العملاء، مش إعلاناتنا. اتأكد من الملف.' : 'ده شكله شيت إعلاناتنا. ارفعه من صفحة إعلاناتنا.');
 }
 
+/** الحملة دي مكتوب لها كود فوري، فالكود هو اللي بيتخصم مش صرف الشيت */
+export const CODED = `exists (select 1 from app.our_ads m where m.campaign_key = c.key and m.spend > 0)`;
+/** حملات على حسابات العملاء اتعلّم عليها إعلاناتنا */
+export const bookLinked = (q: Q) => q(`update app.our_ads o set spend = s.spend
+  from (select our_ad_id, sum(case when ${CODED} then 0 else spend end) as spend from app.campaigns c where link = 'ours' group by our_ad_id) s
+  where o.id = s.our_ad_id and o.spend is distinct from s.spend`);
+/** بصلاحية النظام، بعد ما سطر في إعلاناتنا يتكتب أو يتمسح */
+export async function rebookOurs(q: Q) {
+  for (const a of await q<{ id: string }>('select id from app.ad_accounts where ours')) await bookOurs(q, a.id, false, null);
+  await bookLinked(q);
+}
+
 /** بعد تسجيل الشيت: صرف كل حملة من ساعة أول شيت يتقسم على الشهور. first = أول شيت على الحساب */
 export async function bookOurs(q: Q, accountId: string, first: boolean, until: string | null) {
   await q(`update app.campaigns set link = 'ours', old_spend = case when $2 then spend else 0 end where ad_account_id = $1 and link is null`, [accountId, first]);
+  await q(`delete from app.our_ads o using app.campaigns c where o.campaign_id = c.id and c.ad_account_id = $1 and ${CODED}`, [accountId]);
   // الشهر ده = الصرف كله − القديم − اللي اتسجل في الشهور التانية. رفع نفس الشيت مرتين مبيزودش حاجة
   const day = `least(coalesce($2::date, app.today()), app.today())`;
   await q(`with s as (select c.id, c.name, r.id as row_id, greatest(0, c.spend - coalesce(c.old_spend, 0) - coalesce((select sum(o.spend) from app.our_ads o
           where o.campaign_id = c.id and to_char(o.date, 'YYYY-MM') <> to_char(${day}, 'YYYY-MM')), 0)) as spend
       from app.campaigns c left join app.our_ads r on r.campaign_id = c.id and to_char(r.date, 'YYYY-MM') = to_char(${day}, 'YYYY-MM')
-      where c.ad_account_id = $1 and c.link = 'ours'),
+      where c.ad_account_id = $1 and c.link = 'ours' and not ${CODED}),
     u as (update app.our_ads o set spend = s.spend, name = s.name from s where o.id = s.row_id)
     insert into app.our_ads (name, spend, date, campaign_id) select name, spend, ${day}, id from s where row_id is null and spend > 0`, [accountId, until]);
 }

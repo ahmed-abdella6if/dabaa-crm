@@ -7,7 +7,7 @@ import { asMember, asSystem } from '@/lib/db';
 import { autolink, ingest, claimNew } from '@/lib/ingest';
 import { sheetAccounts } from '@/lib/data';
 import { isId, link, MAX, moveCampaign, type State, str, writeAd, writeEntry, writeLink, writeNote } from '@/lib/ops';
-import { addOursAccount, oursAccounts } from '@/lib/ours';
+import { addOursAccount, oursAccounts, rebookOurs } from '@/lib/ours';
 import { ingestPrivate } from '@/lib/private-sheet';
 import { parseFile, SheetError } from '@/lib/sheet';
 import { claimOld, swapAd as swap, undoSwap as undo } from '@/lib/swap';
@@ -184,9 +184,9 @@ export async function uploadPrivateSheet(_: State, f: FormData): Promise<State> 
   if (!(file instanceof File) || !file.size) return { error: 'اختار الملف.' };
   try {
     const sheet = await parseFile(file.name, new Uint8Array(await file.arrayBuffer()));
-    const n = await asMember(me.id, (q) => ingestPrivate(q, sheet));
+    const n = await asMember(me.id, (q) => ingestPrivate(q, sheet, str(f, 'account')));
     done();
-    return { ok: `اترفع ${n} حملة. محدش بيشوفهم غيرك.` };
+    return { ok: `اترفع ${n} حملة على ${str(f, 'account')}. محدش بيشوفهم غيرك.` };
   } catch (e) {
     if (e instanceof SheetError) return { error: e.message };
     console.error(e);
@@ -224,6 +224,7 @@ export async function saveEntry(_: State, f: FormData): Promise<State> {
   const me = await auth.requireAdmin();
   try {
     const s = await asMember(me.id, (q) => writeEntry(q, me, f));
+    if (s.id && str(f, 'kind') === 'ours') await asSystem(rebookOurs);
     if (s.id) done();
     return s;
   } catch (e) {
@@ -236,6 +237,7 @@ export async function deleteEntry(kind: string, id: string) {
   await auth.requireAdmin();
   const table = ({ ours: 'our_ads', savings: 'savings', obligations: 'obligations', private: 'private_entries' } as Record<string, string>)[kind];
   if (table) await auth.run((q) => q(`delete from app.${table} where id=$1${table === 'our_ads' ? ' and campaign_id is null' : ''}`, [id]));
+  if (kind === 'ours') await asSystem(rebookOurs);
   done();
 }
 

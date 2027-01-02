@@ -18,11 +18,11 @@ export async function GET(req: Request) {
       case status when 'active' then 'نشط' when 'waiting' then 'منتظر السحب' else 'خالص' end as "الحالة", case when owner_id is not null then app.member_name(owner_id) when line = 'main' then 'الرقم الأساسي' when line = 'menna' then 'رقم منة' else 'الشركة' end as "تبع مين", transferred as "محول", net as "الصافي", spend as "صرف", profit as "المكسب", account_name as "الحساب", created_by_name as "الموظف", caption as "الكابشن", post_url as "اللينك" from app.ads_v order by number`],
     ['إعلانات اتبدلت', `select v.number as "التفعيلة", (s.at at time zone 'Africa/Cairo')::date::text as "اتبدّل يوم", s.name as "الإعلان القديم", s.spend::float8 as "القديم صرف", v.name as "الإعلان دلوقتي", s.post_url as "لينك القديم" from app.ad_swaps s join app.ads_v v on v.id=s.ad_id order by s.at`],
     ['ملاحظات', `select v.number as "التفعيلة", v.name as "الإعلان", (n.at at time zone 'Africa/Cairo')::date::text as "التاريخ", app.member_name(n.created_by) as "مين كتبها", n.body as "الملاحظة", (select string_agg(app.member_name(r.member_id), ' و') from app.note_reviews r where r.note_id=n.id) as "راجعها" from app.ad_notes n join app.ads_v v on v.id=n.ad_id order by n.at`],
-    ['إعلاناتنا', 'select date::text as "التاريخ", name as "الاسم", spend::float8 as "صرف" from app.our_ads order by date'],
+    ['إعلاناتنا', 'select date::text as "التاريخ", name as "الاسم", campaign_name as "الحملة", spend::float8 as "اتدفع" from app.our_ads order by date'],
     ['الالتزامات', 'select date::text as "التاريخ", name as "الاسم", amount::float8 as "المبلغ" from app.obligations order by date'],
     ['تحويش', 'select date::text as "التاريخ", person as "مين", amount::float8 as "المبلغ" from app.savings order by date'],
     ['البرايفت بتاعي', 'select date::text as "التاريخ", ends_on::text as "الانتهاء", name as "الاسم", net::float8 as "الصافي", transferred::float8 as "حول", spent::float8 as "صرف" from app.private_entries order by date'],
-    ['شيت البرايفت', `select name as "الحملة", case when running then 'شغالة' else 'وقفت' end as "الحالة", spend::float8 as "صرف", results::float8 as "النتايج" from app.private_campaigns order by running desc, spend desc`],
+    ['شيت البرايفت', `select account as "الحساب", name as "الحملة", case when running then 'شغالة' else 'وقفت' end as "الحالة", spend::float8 as "صرف", results::float8 as "النتايج" from app.private_campaigns order by running desc, spend desc`],
   ];
   const { default: write } = await import('write-excel-file/node');
   const data = await asMember(me.id, async (q) => {

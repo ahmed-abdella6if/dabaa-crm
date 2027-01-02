@@ -1,7 +1,7 @@
 // تسجيل الشيت: بيشتغل بصلاحية النظام بعد ما اللي بينادي يتأكد إنه من الفريق أو كلود
 import type { Q } from './db.ts';
 import { matchCampaign, sameText, type AdLite } from './match.ts';
-import { bookOurs, checkSide } from './ours.ts';
+import { bookOurs, bookLinked, checkSide } from './ours.ts';
 import { SheetError, type Sheet } from './sheet.ts';
 import { nameBase as base, phoneIn } from './text.ts';
 
@@ -48,9 +48,7 @@ export async function autolink(q: Q) {
     where a.id = s.ad_id and a.spend is distinct from s.spend
       -- الصرف اللي اتكتب من اسكرين السحب ميرجعش لرقم شيت أقدم
       and (a.completed_at is null or a.spend is null or s.at > a.completed_at)`);
-  await q(`update app.our_ads o set spend = s.spend
-    from (select our_ad_id, sum(spend) as spend from app.campaigns where link = 'ours' group by our_ad_id) s
-    where o.id = s.our_ad_id and o.spend is distinct from s.spend`);
+  await bookLinked(q);
   return open.length;
 }
 
